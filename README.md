@@ -6,7 +6,7 @@ npm tarballs, wheels, jars, crates, NuGet packages, gems, deb/rpm/apk, Helm char
 
 ```yaml
 - uses: actions/checkout@v7
-- uses: your-org/universal-package-builder@v1
+- uses: RudraLabs-dev/universal-package-builder@v1
 ```
 
 That is the whole workflow for most repositories. Packages land in `_packages/<ecosystem>/` with a
@@ -67,7 +67,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: your-org/universal-package-builder@v1
+      - uses: RudraLabs-dev/universal-package-builder@v1
         with:
           run-tests: true
 ```
@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: your-org/universal-package-builder@v1
+        uses: RudraLabs-dev/universal-package-builder@v1
         with:
           mode: detect
 
@@ -99,7 +99,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@v7
-      - uses: your-org/universal-package-builder@v1
+      - uses: RudraLabs-dev/universal-package-builder@v1
         with:
           project: ${{ matrix.id }}
 ```
