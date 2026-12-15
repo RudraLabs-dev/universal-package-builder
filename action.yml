@@ -1,5 +1,5 @@
 name: 'Universal Package Builder'
-description: 'Detects every ecosystem in your repo, sets up the toolchains it asks for and builds distributable packages: npm, wheel, jar, crate, nupkg, gem, deb/rpm, Helm, images and more.'
+description: 'Detects every project in a repo, sets up its toolchains and builds its packages: npm, wheel, jar, nupkg, gem, deb and more.'
 author: 'Rudra Labs'
 branding:
   icon: 'package'

@@ -104,3 +104,13 @@ test('action.yml: metadata holds expressions only in output values', () => {
     .filter(({ line }) => line.includes('${{') && !/^\s+value: \$\{\{ steps\.[\w-]+\.outputs\.[\w-]+ \}\}$/.test(line));
   assert.deepEqual(bad, []);
 });
+
+test('action.yml: passes the Marketplace listing checks', () => {
+  // The release form refuses to publish with a description of 125 characters or more.
+  const text = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8');
+  const field = (key) => (new RegExp(`^${key}:\\s*(['"])(.*)\\1\\s*$`, 'm').exec(text) || [])[2];
+  assert.ok(field('name'), 'name');
+  const description = field('description');
+  assert.ok(description && description.length < 125, `description is ${description && description.length} characters`);
+  assert.match(text, /^branding:\n\s+icon: '[a-z0-9-]+'\n\s+color: '(white|black|yellow|blue|green|orange|red|purple|gray-dark)'$/m);
+});
