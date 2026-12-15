@@ -99,7 +99,7 @@ test('action.yml: metadata holds expressions only in output values', () => {
   // description makes the whole action fail to load.
   const text = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8');
   const meta = text.slice(0, text.indexOf('\nruns:'));
-  const bad = meta.split('\n')
+  const bad = meta.split(/\r?\n/)
     .map((line, i) => ({ line, n: i + 1 }))
     .filter(({ line }) => line.includes('${{') && !/^\s+value: \$\{\{ steps\.[\w-]+\.outputs\.[\w-]+ \}\}$/.test(line));
   assert.deepEqual(bad, []);
