@@ -1,0 +1,9 @@
+{
+  "name": "@demo/hello-npm",
+  "version": "1.2.0",
+  "description": "fixture",
+  "main": "index.js",
+  "files": ["index.js"],
+  "scripts": { "build": "node -e \"console.log('built')\"", "test": "node --test" },
+  "engines": { "node": ">=18" }
+}

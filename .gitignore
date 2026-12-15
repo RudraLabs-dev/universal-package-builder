@@ -1,0 +1,21 @@
+node_modules/
+_packages/
+# build output left behind by local fixture builds
+test/fixtures/**/target/
+test/fixtures/**/build/
+test/fixtures/**/dist/
+test/fixtures/**/out/
+test/fixtures/**/.upb-cmake/
+test/fixtures/**/*.egg-info/
+test/fixtures/**/vendor/
+test/fixtures/**/composer.lock
+test/fixtures/**/.gradle/
+test/fixtures/**/*.gem
+test/fixtures/**/obj/
+test/fixtures/**/bin/Release/
+test/fixtures/debian-pkg/debian/.debhelper/
+test/fixtures/debian-pkg/debian/debhelper-build-stamp
+test/fixtures/debian-pkg/debian/files
+test/fixtures/debian-pkg/debian/hello-deb/
+test/fixtures/debian-pkg/debian/*.substvars
+test/fixtures/hello-deb_*

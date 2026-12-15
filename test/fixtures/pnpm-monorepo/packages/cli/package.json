@@ -1,0 +1,1 @@
+{ "name": "@mono/cli", "version": "2.0.1", "main": "index.js", "dependencies": { "@mono/core": "workspace:*" } }

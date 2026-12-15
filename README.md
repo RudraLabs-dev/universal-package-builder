@@ -1,0 +1,217 @@
+# 📦 Universal Package Builder
+
+A GitHub Action that **reads your repository and its runner**, works out which ecosystems live in it,
+installs the toolchain versions those projects ask for, and builds **distributable packages** for all of them:
+npm tarballs, wheels, jars, crates, NuGet packages, gems, deb/rpm/apk, Helm charts, container images and more.
+
+```yaml
+- uses: actions/checkout@v7
+- uses: your-org/universal-package-builder@v1
+```
+
+That is the whole workflow for most repositories. Packages land in `_packages/<ecosystem>/` with a
+`SHA256SUMS` file, are uploaded as a workflow artifact, and a summary table is written to the job page.
+
+---
+
+## What "understands the environment" means
+
+| Signal | What the action does with it |
+|---|---|
+| **Manifests** (`package.json`, `pyproject.toml`, `pom.xml`, `go.mod`, `Cargo.toml`, `*.csproj`, …) | Detects each project and its ecosystem, up to `max-depth` levels deep |
+| **Lockfiles / `packageManager`** | Picks npm / pnpm / yarn classic / yarn berry / bun, uv / poetry / pip; enables Corepack for exact PM pins |
+| **Workspaces & multi-module builds** | npm/pnpm/yarn workspaces, uv workspaces, Maven reactors, Gradle multi-project, Cargo workspaces, `.sln` files and Helm sub-charts are built once, from their root |
+| **Version files** | `.nvmrc`, `.node-version`, `engines.node`, `volta`, `.python-version`, `requires-python`, `.java-version`, `.sdkmanrc`, `maven.compiler.release`, `jvmToolchain(N)`, `go.mod` `go`/`toolchain`, `rust-toolchain.toml`, `global.json`, `TargetFramework(s)`, `.ruby-version`, `composer.json` `config.platform.php`, `.fvmrc`, `.tool-versions` (asdf/mise) |
+| **Compatibility rules** | Caps the JDK to what the project's Gradle wrapper can run on; routes `net48`/`-windows` .NET projects to `windows-latest`; containers to Linux |
+| **Runner probe** | OS, arch, hosted vs self-hosted, and which tools are already on `PATH`. A tool that is present and not pinned is **not** reinstalled; a missing tool fails fast with a clear message |
+| **Wrappers** | Uses `mvnw` / `gradlew` (and `.cmd`/`.bat` on Windows) when the repo ships them |
+| **Git context** | On a tag build `v1.2.3` the version `1.2.3` is stamped into Docker tags, Helm charts, nFPM packages, NuGet and Go `-X main.version` |
+
+## Supported ecosystems
+
+| id | Detected by | Build | Packages produced |
+|---|---|---|---|
+| `node` | `package.json` | install (frozen lockfile) → `build` script | `npm/pnpm/yarn/bun pack` → `.tgz` per public package; private apps → `dist/`·`build/`·`out/` as `.tar.gz` |
+| `python` | `pyproject.toml`, `setup.py`, `setup.cfg` | PEP 517 (`uv build` or `python -m build` in an isolated venv) | sdist `.tar.gz` + wheel `.whl` |
+| `maven` | `pom.xml` | `mvn -B package` (`verify` with tests) | `.jar` / `.war` / `.ear` |
+| `gradle` | `build.gradle(.kts)`, `settings.gradle(.kts)` | `gradle assemble` (`build` with tests) | jars, distributions, Android `.apk` / `.aab` / `.aar` |
+| `sbt` | `build.sbt` | `sbt package` | `.jar` |
+| `go` | `go.mod` | `go build` of every `package main` (+ optional cross-compile), or GoReleaser if configured and installed | binaries |
+| `rust` | `Cargo.toml` | `cargo build --release` | binaries + `.crate` for publishable libraries |
+| `dotnet` | `*.sln(x)`, `*.csproj`, `*.fsproj`, `*.vbproj` | restore → build → `dotnet pack` | `.nupkg` |
+| `ruby` | `*.gemspec` | `gem build` | `.gem` |
+| `php` | `composer.json` | `composer archive` (libraries: source only; `type: project`: with prod deps) | `.zip` |
+| `dart` | `pubspec.yaml` | Dart CLIs: `dart compile exe`; Flutter apps: `flutter build apk/linux/web/macos/windows` | executables, `.apk`, `.tar.gz` bundles |
+| `elixir` | `mix.exs` | `mix compile` | Hex `.tar`, `mix release` archive |
+| `swift` | `Package.swift` | `swift build -c release` | executables |
+| `cmake` | top-level `CMakeLists.txt` | configure → build → CPack (or `cmake --install` + tarball) | `.tar.gz`, `.zip`, `.deb`, `.rpm`, `.dmg`, `.msi`, … |
+| `autotools` | `configure.ac` | `autoreconf` → `configure` → `make` → `make dist` | source tarball |
+| `make` | `Makefile` (only when nothing else owns the folder) | `make [build]` → `make package\|dist` | `dist/*` archives |
+| `docker` | `Dockerfile`, `Containerfile` | `docker build` with OCI labels | local image (+ `.tar` with `docker-save`) |
+| `helm` | `Chart.yaml` | `helm dependency build` → `helm lint` | `helm package` `.tgz` |
+| `debian` | `debian/control` + `debian/rules` | `apt-get build-dep` → `dpkg-buildpackage -b` | `.deb` |
+| `nfpm` | `nfpm.yaml` | nFPM (installed on demand) | `.deb`, `.rpm`, `.apk` (+ `archlinux` via config) |
+
+Within one directory, language builds run before Docker / Helm / nFPM / Debian packaging, so a `Dockerfile`
+can `COPY target/app.jar` that the Maven build just produced.
+
+Adding another ecosystem is one small module. See [Extending](#extending).
+
+## Usage
+
+### 1. One job, whole repository
+
+```yaml
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: your-org/universal-package-builder@v1
+        with:
+          run-tests: true
+```
+
+### 2. Monorepo / polyglot: detect once, fan out
+
+The `detect` mode emits a ready-made matrix, including the runner each project needs.
+
+```yaml
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.scan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: your-org/universal-package-builder@v1
+        with:
+          mode: detect
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.matrix) }}
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: your-org/universal-package-builder@v1
+        with:
+          project: ${{ matrix.id }}
+```
+
+### 3. Release with SLSA provenance
+
+See [`examples/release.yml`](examples/release.yml): tag build, cross-compiled Go binaries,
+`actions/attest-build-provenance` over `SHA256SUMS`, and upload to a GitHub Release.
+
+## Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `mode` | `build` | `build` or `detect` (scan only, emit matrix) |
+| `path` | `.` | Directory to scan |
+| `project` | | Only these project ids (from the matrix) |
+| `ecosystems` | `auto` | Restrict to e.g. `node,python` |
+| `exclude` | | Directory globs to skip, e.g. `examples/**` |
+| `max-depth` | `3` | Scan depth below `path` |
+| `run-tests` | `false` | Run each ecosystem's tests before packaging |
+| `setup-toolchains` | `true` | Install the toolchains the projects ask for |
+| `cache` | `true` | Maven/Gradle/sbt and Go dependency caches |
+| `output-dir` | `_packages` | Where packages are collected |
+| `upload-artifacts` | `true` | Upload `output-dir` as a workflow artifact |
+| `artifact-name` | `packages-<os>-<arch>[-<id>]` | Artifact name |
+| `retention-days` | repo default | Artifact retention |
+| `fail-fast` | `true` | Stop at the first failing project |
+| `version` | tag | Version for Docker/Helm/nFPM/.NET/Go stamping |
+| `go-targets` | runner platform | e.g. `linux/amd64,darwin/arm64,windows/amd64` |
+| `docker-save` | `false` | Export images as `.tar` |
+| `config` | `.github/package-builder.json` | Per-project overrides |
+
+## Outputs
+
+| Output | Description |
+|---|---|
+| `matrix` | `[{id, ecosystem, path, name, runs-on}]` for `strategy.matrix.include` |
+| `projects` | Full JSON description of every detected project |
+| `ecosystems`, `project-count`, `version` | Detection summary |
+| `artifacts` | `[{project, ecosystem, file, size, sha256}]` |
+| `artifact-paths` | Newline-separated absolute paths |
+| `count`, `output-dir`, `artifact-name` | Build summary |
+| `docker-images` | Image references built locally |
+| `failed` | Ids of failed projects |
+
+## Per-project configuration
+
+Drop a `.github/package-builder.json` into the repository to tune what auto-detection decided.
+Keys under `projects` are the ids printed by the detect step. Any phase (`setup`, `install`, `build`,
+`test`, `package`) or `artifacts` you set **replaces** the generated one; strings are shell commands.
+
+```json
+{
+  "exclude": ["examples/**"],
+  "projects": {
+    "go:.":                     { "toolchain": { "go": "1.23" }, "package": ["make release"], "artifacts": ["release/*.tar.gz"] },
+    "node:web":                 { "env": { "NODE_ENV": "production" } },
+    "dotnet:src/LegacyApp":     { "runs-on": "windows-latest" },
+    "docker:tools/devcontainer": { "skip": "dev-only image" },
+    "nfpm:packaging":           { "packagers": ["deb", "rpm", "archlinux"] }
+  }
+}
+```
+
+## Run it locally
+
+No dependencies, Node.js ≥ 18:
+
+```bash
+node src/main.js detect --path ../my-repo            # what would be built, with which toolchains
+node src/main.js build  --path ../my-repo --run-tests --output-dir /tmp/pkgs
+```
+
+## Design notes
+
+* **Zero runtime dependencies.** The action runs straight from the checkout: no `dist/` bundle, nothing to audit but this repo.
+* **Supply chain.** Every third-party action is pinned to a full commit SHA; packages get a `SHA256SUMS` file ready for `attest-build-provenance`.
+* **Safe output handling.** The output directory is only wiped if this action created it; artifacts from different projects never overwrite each other.
+* **Deliberately not done:** publishing to registries (npm, PyPI, Maven Central, crates.io, …) and pushing images. Those need credentials and release policy, so use the `artifacts` / `docker-images` outputs in a follow-up step you control.
+
+### Known limitations
+
+* RPM `.spec` files are not built directly: use `nfpm.yaml` or CMake/CPack for RPMs.
+* iOS / signed macOS and Android release builds need signing material and are out of scope.
+* Caching is only enabled where it is safe without extra configuration (JVM, Go). For Node/Python, add your own `actions/cache` if builds are slow.
+* With `mode: build` in a single job, the toolchain for each language is set up once, so a monorepo whose projects need *different* versions of the same toolchain should use the matrix pattern.
+
+## Extending
+
+Each ecosystem is a plain object in `src/ecosystems/` registered in `src/ecosystems/index.js`:
+
+```js
+module.exports = {
+  id: 'zig', label: 'Zig', os: ['linux', 'macos', 'windows'],
+  match: (names) => names.has('build.zig'),                       // cheap filename check
+  detect: (ctx) => ({ name: 'app', claims: true, toolchain: { zig: ctx.versionFile(['.zig-version']) }, meta: {} }),
+  requires: () => [['zig']],                                       // preflight: tools needed on PATH
+  plan: (p, b) => ({ build: [['zig', 'build', '-Doptimize=ReleaseSafe']], test: [['zig', 'build', 'test']], package: [], artifacts: ['zig-out/bin/*'] }),
+};
+```
+
+Add a fixture under `test/fixtures/`, extend `test/detect.test.js`, and the CI dogfooding matrix picks it up automatically.
+
+## Development
+
+```bash
+node --test test/*.test.js
+```
+
+CI (`.github/workflows/ci.yml`) runs unit tests on Linux, Windows and macOS, then uses the action on itself:
+detect over `test/fixtures`, one e2e job per detected project, a cross-OS subset and a Go cross-compile check.
+
+## License
+
+MIT
