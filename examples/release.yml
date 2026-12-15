@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - id: pkg
-        uses: your-org/universal-package-builder@v1
+        uses: RudraLabs-dev/universal-package-builder@v1
         with:
           run-tests: true
           go-targets: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
