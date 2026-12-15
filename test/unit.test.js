@@ -107,7 +107,8 @@ test('action.yml: metadata holds expressions only in output values', () => {
 
 test('action.yml: passes the Marketplace listing checks', () => {
   // The release form refuses to publish with a description of 125 characters or more.
-  const text = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8');
+  // Windows checkouts have CRLF line ends: compare on LF.
+  const text = fs.readFileSync(path.join(__dirname, '..', 'action.yml'), 'utf8').replace(/\r\n/g, '\n');
   const field = (key) => (new RegExp(`^${key}:\\s*(['"])(.*)\\1\\s*$`, 'm').exec(text) || [])[2];
   assert.ok(field('name'), 'name');
   const description = field('description');
