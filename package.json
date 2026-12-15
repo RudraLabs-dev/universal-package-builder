@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "GitHub Action: detect every package ecosystem in a repository, set up its toolchains and build distributable packages.",
+  "author": "Rudra Labs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RudraLabs-dev/universal-package-builder.git"
+  },
   "license": "MIT",
   "main": "src/main.js",
   "bin": { "upb": "src/main.js" },

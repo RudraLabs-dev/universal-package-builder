@@ -35,22 +35,26 @@ That is the whole workflow for most repositories. Packages land in `_packages/<e
 | `python` | `pyproject.toml`, `setup.py`, `setup.cfg` | PEP 517 (`uv build` or `python -m build` in an isolated venv) | sdist `.tar.gz` + wheel `.whl` |
 | `maven` | `pom.xml` | `mvn -B package` (`verify` with tests) | `.jar` / `.war` / `.ear` |
 | `gradle` | `build.gradle(.kts)`, `settings.gradle(.kts)` | `gradle assemble` (`build` with tests) | jars, distributions, Android `.apk` / `.aab` / `.aar` |
-| `sbt` | `build.sbt` | `sbt package` | `.jar` |
+| `sbt` (beta) | `build.sbt` | `sbt package` | `.jar` |
 | `go` | `go.mod` | `go build` of every `package main` (+ optional cross-compile), or GoReleaser if configured and installed | binaries |
 | `rust` | `Cargo.toml` | `cargo build --release` | binaries + `.crate` for publishable libraries |
 | `dotnet` | `*.sln(x)`, `*.csproj`, `*.fsproj`, `*.vbproj` | restore → build → `dotnet pack` | `.nupkg` |
 | `ruby` | `*.gemspec` | `gem build` | `.gem` |
 | `php` | `composer.json` | `composer archive` (libraries: source only; `type: project`: with prod deps) | `.zip` |
-| `dart` | `pubspec.yaml` | Dart CLIs: `dart compile exe`; Flutter apps: `flutter build apk/linux/web/macos/windows` | executables, `.apk`, `.tar.gz` bundles |
-| `elixir` | `mix.exs` | `mix compile` | Hex `.tar`, `mix release` archive |
-| `swift` | `Package.swift` | `swift build -c release` | executables |
+| `dart` (beta) | `pubspec.yaml` | Dart CLIs: `dart compile exe`; Flutter apps: `flutter build apk/linux/web/macos/windows` | executables, `.apk`, `.tar.gz` bundles |
+| `elixir` (beta) | `mix.exs` | `mix compile` | Hex `.tar`, `mix release` archive |
+| `swift` (beta) | `Package.swift` | `swift build -c release` | executables |
 | `cmake` | top-level `CMakeLists.txt` | configure → build → CPack (or `cmake --install` + tarball) | `.tar.gz`, `.zip`, `.deb`, `.rpm`, `.dmg`, `.msi`, … |
-| `autotools` | `configure.ac` | `autoreconf` → `configure` → `make` → `make dist` | source tarball |
+| `autotools` (beta) | `configure.ac` | `autoreconf` → `configure` → `make` → `make dist` | source tarball |
 | `make` | `Makefile` (only when nothing else owns the folder) | `make [build]` → `make package\|dist` | `dist/*` archives |
 | `docker` | `Dockerfile`, `Containerfile` | `docker build` with OCI labels | local image (+ `.tar` with `docker-save`) |
 | `helm` | `Chart.yaml` | `helm dependency build` → `helm lint` | `helm package` `.tgz` |
 | `debian` | `debian/control` + `debian/rules` | `apt-get build-dep` → `dpkg-buildpackage -b` | `.deb` |
 | `nfpm` | `nfpm.yaml` | nFPM (installed on demand) | `.deb`, `.rpm`, `.apk` (+ `archlinux` via config) |
+
+**beta:** detected and planned, and covered by detection tests, but not yet built end to end in this repository's
+CI. They are expected to work; if one does not, please [open an issue](https://github.com/RudraLabs-dev/universal-package-builder/issues)
+with the project layout and the step log. Every other row is built on real runners in CI on each change.
 
 Within one directory, language builds run before Docker / Helm / nFPM / Debian packaging, so a `Dockerfile`
 can `COPY target/app.jar` that the Maven build just produced.
@@ -129,6 +133,22 @@ changes what gets built or uploaded, a different artifact layout, or a higher mi
 Everything else ships as a minor (new ecosystems, new inputs) or a patch (fixes).
 
 To get update PRs for the pinned version, add `github-actions` to `.github/dependabot.yml`.
+
+## Security
+
+This action builds your code, which means it **runs your repository's own build and test scripts**:
+npm scripts, Makefiles, Gradle and Maven plugins, `setup.py`, Cargo build scripts and so on. Treat it
+like any other step that executes the checked-out code:
+
+* Do not run it on untrusted code with secrets or write permissions, for example on
+  `pull_request_target` or `workflow_run` with a checkout of the pull request's head. Plain
+  `pull_request` from forks is fine: GitHub gives those runs a read-only token and no secrets.
+* Give the job only the permissions it needs (`contents: read` for building, as in the examples).
+* Build in one job and publish or sign in a later job that only downloads the artifacts, so the
+  publishing credentials never meet the build scripts. [`examples/release.yml`](examples/release.yml) does this.
+* Pin the action to `@v1`, an exact `@v1.x.y`, or a full commit SHA (see [Versions](#versions)).
+
+To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 
 ## Inputs
 

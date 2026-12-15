@@ -1,6 +1,6 @@
 name: 'Universal Package Builder'
 description: 'Detects every ecosystem in your repo, sets up the toolchains it asks for and builds distributable packages: npm, wheel, jar, crate, nupkg, gem, deb/rpm, Helm, images and more.'
-author: 'universal-package-builder contributors'
+author: 'Rudra Labs'
 branding:
   icon: 'package'
   color: 'purple'

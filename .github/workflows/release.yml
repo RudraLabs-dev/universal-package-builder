@@ -63,11 +63,21 @@ jobs:
       LATEST: ${{ needs.plan.outputs.latest }}
       NOTES_START_TAG: ${{ needs.plan.outputs.notes-start-tag }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/release-notes
+
       - name: Create the GitHub release
         run: |
           args=(--verify-tag --title "$TAG" --generate-notes "--latest=$LATEST")
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
           if [ -n "$NOTES_START_TAG" ]; then args+=(--notes-start-tag "$NOTES_START_TAG"); fi
+          # Hand-written notes go above the generated ones: .github/release-notes/v1.2.0.md,
+          # and a prerelease such as v1.2.0-rc.1 falls back to the notes of v1.2.0.
+          for notes in ".github/release-notes/$TAG.md" ".github/release-notes/${TAG%%-*}.md"; do
+            if [ -f "$notes" ]; then args+=(--notes-file "$notes"); break; fi
+          done
           gh release create "$TAG" "${args[@]}"
 
       - name: Point ${{ needs.plan.outputs.major }} at ${{ needs.plan.outputs.tag }}

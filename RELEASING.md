@@ -39,6 +39,12 @@ Version numbers:
 - **minor** for anything new that leaves existing workflows building the same packages;
 - **major** for anything listed as breaking in the README.
 
+## Release notes
+
+The release body is generated from the commits and pull requests since the previous release of the
+same major. To put your own text above it, commit `.github/release-notes/vX.Y.Z.md` before tagging.
+Prereleases of that version (`vX.Y.Z-rc.1`) use the same file.
+
 ## Prereleases
 
 Tag `v2.0.0-rc.1`. You get a release marked as prerelease, and no tag moves. Users can try it with
