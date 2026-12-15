@@ -109,6 +109,27 @@ jobs:
 See [`examples/release.yml`](examples/release.yml): tag build, cross-compiled Go binaries,
 `actions/attest-build-provenance` over `SHA256SUMS`, and upload to a GitHub Release.
 
+## Versions
+
+Every release has an exact tag (`v1.4.2`) and moves a floating major tag (`v1`) to the newest
+`v1.x.y`. Pick how much change you want to take automatically:
+
+| You write | You get | When to use |
+|---|---|---|
+| `@v1` | the newest `v1.x.y`: fixes and new features, never a breaking change | most workflows |
+| `@v1.4.2` | exactly that release | when you upgrade by hand |
+| `@<full commit sha> # v1.4.2` | exactly that commit, even if a tag were moved | strict supply-chain policies; Dependabot and Renovate keep the comment in step |
+
+When `v2` comes out, `@v1` keeps working and keeps pointing at the newest `v1.x.y`; move to `@v2`
+when you are ready, using its release notes. Old majors are fixed on their own `releases/vN` branch,
+so a `v1` fix never brings `v2` changes with it.
+
+A new major is cut only for a breaking change: an input or output removed or renamed, a default that
+changes what gets built or uploaded, a different artifact layout, or a higher minimum runner or Node.js.
+Everything else ships as a minor (new ecosystems, new inputs) or a patch (fixes).
+
+To get update PRs for the pinned version, add `github-actions` to `.github/dependabot.yml`.
+
 ## Inputs
 
 | Input | Default | Description |
@@ -211,6 +232,9 @@ node --test test/*.test.js
 
 CI (`.github/workflows/ci.yml`) runs unit tests on Linux, Windows and macOS, then uses the action on itself:
 detect over `test/fixtures`, one e2e job per detected project, a cross-OS subset and a Go cross-compile check.
+
+Releases are cut by pushing a `vX.Y.Z` tag: `.github/workflows/release.yml` runs the whole CI on it,
+publishes the release and moves the major tag. See [RELEASING.md](RELEASING.md).
 
 ## License
 

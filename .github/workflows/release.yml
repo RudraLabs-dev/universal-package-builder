@@ -1,0 +1,87 @@
+name: Release
+
+# Push a tag such as v1.4.0 (or v2.0.0-rc.1) and this workflow checks where
+# it may be released from, runs the whole CI on it, publishes a GitHub
+# release and moves the floating major tag (v1) to it. Prereleases move
+# nothing. See RELEASING.md.
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  # One release at a time, none cancelled, so the major tag never races.
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      major: ${{ steps.plan.outputs.major }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      move-major: ${{ steps.plan.outputs.move-major }}
+      latest: ${{ steps.plan.outputs.latest }}
+      notes-start-tag: ${{ steps.plan.outputs.notes-start-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every tag and branch: the plan compares against them
+          persist-credentials: false
+      - id: plan
+        run: node scripts/release-plan.js "$GITHUB_REF_NAME"
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+  ci:
+    name: CI
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish ${{ needs.plan.outputs.tag }}
+    needs: [plan, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      MAJOR: ${{ needs.plan.outputs.major }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      LATEST: ${{ needs.plan.outputs.latest }}
+      NOTES_START_TAG: ${{ needs.plan.outputs.notes-start-tag }}
+    steps:
+      - name: Create the GitHub release
+        run: |
+          args=(--verify-tag --title "$TAG" --generate-notes "--latest=$LATEST")
+          if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
+          if [ -n "$NOTES_START_TAG" ]; then args+=(--notes-start-tag "$NOTES_START_TAG"); fi
+          gh release create "$TAG" "${args[@]}"
+
+      - name: Point ${{ needs.plan.outputs.major }} at ${{ needs.plan.outputs.tag }}
+        if: needs.plan.outputs.move-major == 'true'
+        run: |
+          if gh api "repos/$GH_REPO/git/ref/tags/$MAJOR" --silent 2>/dev/null; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$MAJOR" -f sha="$SHA" -F force=true --silent
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$MAJOR" -f sha="$SHA" --silent
+          fi
+          echo "\`$MAJOR\` now points at \`$TAG\` (\`$SHA\`)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summary
+        if: needs.plan.outputs.move-major != 'true'
+        run: |
+          if [ "$PRERELEASE" = true ]; then why="it is a prerelease"; else why="a higher $MAJOR.x release exists"; fi
+          echo "\`$MAJOR\` left where it was: $why." >> "$GITHUB_STEP_SUMMARY"

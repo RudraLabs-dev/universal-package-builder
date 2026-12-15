@@ -2,10 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [main, 'releases/**']
   pull_request:
   workflow_dispatch:
+  # Release tags run this through release.yml, which publishes only if it passes.
+  workflow_call:
 
 permissions:
   contents: read
