@@ -14,13 +14,18 @@ Branches:
 
 ## Release from main (the usual case)
 
+Either push a tag:
+
 ```bash
 git switch main && git pull
 git tag -a v1.3.0 -m "v1.3.0"
 git push origin v1.3.0
 ```
 
-The tag starts **Release**, which:
+or, without a clone: **Actions → Release → Run workflow**, keep the branch on `main`, enter `1.3.0`.
+That releases the newest commit of the branch, and GitHub creates the tag `v1.3.0` once CI has passed.
+
+Either way, **Release**:
 
 1. **Plan:** checks that the tag is `vX.Y.Z` (or `vX.Y.Z-pre`) and that its commit is on `main`
    or `releases/vX`. Tags for an older major are refused on `main`.
@@ -29,8 +34,9 @@ The tag starts **Release**, which:
    release of the same major. It then moves `v1` to the tag if this is the highest `v1.x.y`.
    It marks the release "Latest" only if it is the highest stable release of all.
 
-If CI fails, nothing is published and `v1` stays where it was. Fix the cause, delete the tag
-(`git push origin :refs/tags/v1.3.0`) and tag again. For a flaky job, re-run the failed jobs
+If CI fails, nothing is published and `v1` stays where it was. Fix the cause and release again:
+with **Run workflow** there is no tag to clean up, and after a pushed tag you delete it first
+(`git push origin :refs/tags/v1.3.0`). For a flaky job, re-run the failed jobs
 instead; Publish follows once they pass.
 
 Version numbers:

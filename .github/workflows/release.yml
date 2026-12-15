@@ -1,14 +1,20 @@
 name: Release
 
-# Push a tag such as v1.4.0 (or v2.0.0-rc.1) and this workflow checks where
-# it may be released from, runs the whole CI on it, publishes a GitHub
-# release and moves the floating major tag (v1) to it. Prereleases move
-# nothing. See RELEASING.md.
+# Push a tag such as v1.4.0 (or v2.0.0-rc.1), or run this workflow from the
+# Actions tab with a version, and it checks where that may be released from,
+# runs the whole CI on it, publishes a GitHub release and moves the floating
+# major tag (v1) to it. Prereleases move nothing. See RELEASING.md.
 on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release from the selected branch, without the leading v: 1.4.0 or 2.0.0-rc.1'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +26,7 @@ concurrency:
 
 jobs:
   plan:
-    name: Plan ${{ github.ref_name }}
+    name: Plan ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
@@ -36,9 +42,20 @@ jobs:
           fetch-depth: 0 # every tag and branch: the plan compares against them
           persist-credentials: false
       - id: plan
-        run: node scripts/release-plan.js "$GITHUB_REF_NAME"
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MANUAL_TAG: ${{ inputs.version && format('v{0}', inputs.version) || '' }}
+        run: |
+          tag="${MANUAL_TAG:-$GITHUB_REF_NAME}"
+          if [ -n "$MANUAL_TAG" ]; then
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "::error::$tag already exists. To release an existing tag, push it: its push runs this workflow."
+              exit 1
+            fi
+            # Local only, so the plan can inspect it; publishing creates it on GitHub after CI passes.
+            git tag "$tag" "$GITHUB_SHA"
+          fi
+          node scripts/release-plan.js "$tag"
 
   ci:
     name: CI
@@ -70,7 +87,9 @@ jobs:
 
       - name: Create the GitHub release
         run: |
-          args=(--verify-tag --title "$TAG" --generate-notes "--latest=$LATEST")
+          args=(--title "$TAG" --generate-notes "--latest=$LATEST")
+          # A pushed tag must already exist; a manual run creates it on the commit it planned.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then args+=(--target "$SHA"); else args+=(--verify-tag); fi
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
           if [ -n "$NOTES_START_TAG" ]; then args+=(--notes-start-tag "$NOTES_START_TAG"); fi
           # Hand-written notes go above the generated ones: .github/release-notes/v1.2.0.md,
