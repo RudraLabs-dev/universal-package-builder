@@ -1,0 +1,39 @@
+# On a version tag: build everything with the tag as version, attest build
+# provenance (SLSA) for every package and attach them to a GitHub Release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # sign provenance
+  attestations: write   # store provenance
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: pkg
+        uses: your-org/universal-package-builder@v1
+        with:
+          run-tests: true
+          go-targets: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+
+      - name: Attest build provenance
+        if: steps.pkg.outputs.count != '0'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ steps.pkg.outputs.output-dir }}/SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          OUT: ${{ steps.pkg.outputs.output-dir }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          find "$OUT" -type f ! -name '.*' -print0 | xargs -0 gh release upload "$TAG" --clobber

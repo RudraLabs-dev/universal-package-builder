@@ -1,0 +1,13 @@
+[package]
+name = "hello-rs"
+version = "0.4.0"
+edition = "2021"
+description = "fixture"
+license = "MIT"
+
+[[bin]]
+name = "hello-rs"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"

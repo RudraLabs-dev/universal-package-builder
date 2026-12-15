@@ -1,0 +1,1 @@
+{ "name": "monorepo-root", "private": true, "version": "0.0.0", "scripts": { "build": "pnpm -r --if-present run build" } }

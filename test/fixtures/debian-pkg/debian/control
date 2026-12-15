@@ -1,0 +1,12 @@
+Source: hello-deb
+Section: utils
+Priority: optional
+Maintainer: Demo <demo@example.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: hello-deb
+Architecture: all
+Depends: ${misc:Depends}
+Description: fixture package built with dpkg-buildpackage
+ Minimal native Debian package used to test the action.

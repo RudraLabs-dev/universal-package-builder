@@ -1,0 +1,12 @@
+name: hello-nfpm
+arch: amd64
+platform: linux
+version: ${VERSION}
+maintainer: Demo <demo@example.com>
+description: fixture package built with nFPM
+license: MIT
+contents:
+  - src: ./hello.sh
+    dst: /usr/bin/hello-nfpm
+    file_info:
+      mode: 0755

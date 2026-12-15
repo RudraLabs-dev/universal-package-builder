@@ -1,0 +1,19 @@
+{
+  "$comment": "Copy to .github/package-builder.json. Keys under 'projects' are project ids as printed by the detect step.",
+  "exclude": ["examples/**", "test/fixtures/**"],
+  "projects": {
+    "node:.": {
+      "build": ["npm run build:prod"],
+      "env": { "NODE_ENV": "production" }
+    },
+    "go:.": {
+      "toolchain": { "go": "1.23" },
+      "package": ["make release"],
+      "artifacts": ["release/*.tar.gz"]
+    },
+    "dotnet:src/LegacyApp": { "runs-on": "windows-latest" },
+    "docker:tools/dev-container": { "skip": "dev-only image" },
+    "nfpm:packaging": { "packagers": ["deb", "rpm", "archlinux"] },
+    "dart:app": { "flutterTargets": ["apk", "web"] }
+  }
+}

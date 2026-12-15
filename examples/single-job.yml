@@ -1,0 +1,20 @@
+# Simplest setup: one job detects everything in the repo, installs the toolchains
+# it needs and uploads all packages as one artifact.
+name: Build packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: your-org/universal-package-builder@v1
+        with:
+          run-tests: true

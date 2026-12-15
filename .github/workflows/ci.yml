@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test test/*.test.js
+        shell: bash
+
+  # Dogfooding the recommended monorepo pattern: detect once, fan out one job per project.
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.scan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: scan
+        uses: ./
+        with:
+          mode: detect
+          path: test/fixtures
+          exclude: detect-only/**
+
+  e2e:
+    name: e2e ${{ matrix.id }}
+    needs: detect
+    if: needs.detect.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.matrix) }}
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./
+        with:
+          path: test/fixtures
+          project: ${{ matrix.id }}
+          run-tests: true
+          docker-save: true
+          retention-days: 3
+      - name: Assert packages were produced
+        shell: bash
+        env:
+          COUNT: ${{ steps.build.outputs.count }}
+          FILES: ${{ steps.build.outputs.artifact-paths }}
+        run: |
+          echo "$FILES"
+          test "${COUNT:-0}" -gt 0 || { echo "::error::no package produced"; exit 1; }
+
+  cross-os:
+    name: ${{ matrix.fixture }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { fixture: node-npm, os: windows-latest, expect: 1 }
+          - { fixture: node-npm, os: macos-latest, expect: 1 }
+          - { fixture: python-lib, os: windows-latest, expect: 2 }
+          - { fixture: maven-app, os: windows-latest, expect: 1 }
+          - { fixture: gradle-app, os: macos-latest, expect: 1 }
+          - { fixture: go-cli, os: windows-latest, expect: 1 }
+          - { fixture: rust-cli, os: windows-latest, expect: 2 }
+          - { fixture: rust-cli, os: macos-latest, expect: 2 }
+          - { fixture: dotnet-lib, os: windows-latest, expect: 1 }
+          - { fixture: cmake-cpack, os: macos-latest, expect: 1 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./
+        with:
+          path: test/fixtures/${{ matrix.fixture }}
+          run-tests: true
+          artifact-name: cross-os-${{ matrix.fixture }}-${{ matrix.os }}
+          retention-days: 3
+      - name: Assert package count
+        shell: bash
+        env:
+          COUNT: ${{ steps.build.outputs.count }}
+          EXPECT: ${{ matrix.expect }}
+        run: test "$COUNT" = "$EXPECT" || { echo "::error::expected $EXPECT packages, got $COUNT"; exit 1; }
+
+  go-cross-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./
+        with:
+          path: test/fixtures/go-cli
+          go-targets: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+          upload-artifacts: false
+      - shell: bash
+        env:
+          COUNT: ${{ steps.build.outputs.count }}
+        run: test "$COUNT" = "4"

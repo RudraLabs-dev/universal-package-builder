@@ -1,0 +1,4 @@
+AC_INIT([hello-auto], [2.0.1])
+AM_INIT_AUTOMAKE
+AC_PROG_CC
+AC_OUTPUT

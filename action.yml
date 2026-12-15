@@ -1,0 +1,274 @@
+name: 'Universal Package Builder'
+description: 'Detects every ecosystem in your repo, sets up the toolchains it asks for and builds distributable packages: npm, wheel, jar, crate, nupkg, gem, deb/rpm, Helm, images and more.'
+author: 'universal-package-builder contributors'
+branding:
+  icon: 'package'
+  color: 'purple'
+
+inputs:
+  mode:
+    description: "'build' (detect + set up toolchains + build + upload) or 'detect' (scan only and emit a build matrix)."
+    default: 'build'
+  path:
+    description: 'Directory to scan, relative to the workspace.'
+    default: '.'
+  project:
+    description: "Build only these project ids (comma/newline separated), e.g. '${{ matrix.id }}' from a detect job. Empty = all."
+    default: ''
+  ecosystems:
+    description: "Restrict to these ecosystems (comma separated: node,python,maven,gradle,sbt,go,rust,dotnet,ruby,php,dart,elixir,swift,cmake,autotools,make,docker,helm,debian,nfpm) or 'auto'."
+    default: 'auto'
+  exclude:
+    description: "Directory globs to skip (comma/newline separated), e.g. 'examples/**, test/fixtures/**'."
+    default: ''
+  max-depth:
+    description: 'How many directory levels below `path` to scan for projects.'
+    default: '3'
+  run-tests:
+    description: 'Run each ecosystem''s test command before packaging.'
+    default: 'false'
+  setup-toolchains:
+    description: 'Install the toolchain versions the projects ask for (.nvmrc, .python-version, go.mod, global.json, pom.xml, ...). Disable on self-hosted runners that are already provisioned.'
+    default: 'true'
+  cache:
+    description: 'Enable dependency caching where the setup actions support it safely (Maven/Gradle/sbt, Go).'
+    default: 'true'
+  output-dir:
+    description: 'Where packages are collected (one sub-folder per ecosystem), relative to the workspace.'
+    default: '_packages'
+  upload-artifacts:
+    description: 'Upload the collected packages as a workflow artifact.'
+    default: 'true'
+  artifact-name:
+    description: 'Artifact name. Default: packages-<os>-<arch>[-<project id>].'
+    default: ''
+  retention-days:
+    description: 'Artifact retention in days (empty = repository default).'
+    default: ''
+  fail-fast:
+    description: 'Stop at the first failing project. Set to false to build everything and report all failures.'
+    default: 'true'
+  version:
+    description: 'Version stamped into packages that support it (Docker tag, Helm, nFPM, .NET, Go -X main.version). Default: the git tag (v1.2.3 -> 1.2.3) on tag builds.'
+    default: ''
+  go-targets:
+    description: "Go cross-compilation targets, e.g. 'linux/amd64,linux/arm64,darwin/arm64,windows/amd64'. Default: the runner's platform."
+    default: ''
+  docker-save:
+    description: 'Also export built container images as .tar files into output-dir.'
+    default: 'false'
+  config:
+    description: 'Path to a JSON config file with per-project overrides. Default: <path>/.github/package-builder.json if present.'
+    default: ''
+
+outputs:
+  projects:
+    description: 'JSON array describing every detected project (ecosystem, path, name, version, toolchain, runs-on).'
+    value: ${{ steps.detect.outputs.projects }}
+  matrix:
+    description: 'JSON array for `strategy.matrix.include`: [{id, ecosystem, path, name, runs-on}].'
+    value: ${{ steps.detect.outputs.matrix }}
+  ecosystems:
+    description: 'Comma separated list of detected ecosystems.'
+    value: ${{ steps.detect.outputs.ecosystems }}
+  project-count:
+    description: 'Number of buildable projects.'
+    value: ${{ steps.detect.outputs.project-count }}
+  version:
+    description: 'Resolved package version (input or tag), empty on branch builds.'
+    value: ${{ steps.detect.outputs.version }}
+  artifacts:
+    description: 'JSON array of produced files: [{project, ecosystem, file, size, sha256}].'
+    value: ${{ steps.build.outputs.artifacts }}
+  artifact-paths:
+    description: 'Newline separated absolute paths of produced files (handy for release uploads).'
+    value: ${{ steps.build.outputs.artifact-paths }}
+  count:
+    description: 'Number of produced files.'
+    value: ${{ steps.build.outputs.count }}
+  output-dir:
+    description: 'Absolute path of the output directory (contains SHA256SUMS).'
+    value: ${{ steps.build.outputs.output-dir }}
+  artifact-name:
+    description: 'Name of the uploaded workflow artifact.'
+    value: ${{ steps.build.outputs.artifact-name }}
+  docker-images:
+    description: 'Newline separated image references built locally.'
+    value: ${{ steps.build.outputs.docker-images }}
+  failed:
+    description: 'Comma separated ids of projects that failed.'
+    value: ${{ steps.build.outputs.failed }}
+
+runs:
+  using: 'composite'
+  steps:
+    # ------------------------------------------------------------------ runtime
+    - name: Check Node.js for the builder
+      id: runtime
+      shell: bash
+      run: |
+        if command -v node >/dev/null 2>&1 && node -e 'process.exit(+process.versions.node.split(".")[0] >= 18 ? 0 : 1)'; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install Node.js for the builder
+      if: steps.runtime.outputs.ok != 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '22'
+        package-manager-cache: false
+
+    # ------------------------------------------------------------------ detect
+    - name: Detect projects and environment
+      id: detect
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/src/main.js" detect
+      env:
+        UPB_SKIP_SUMMARY: ${{ inputs.mode == 'build' && '1' || '' }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_ECOSYSTEMS: ${{ inputs.ecosystems }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_MAX_DEPTH: ${{ inputs.max-depth }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_CACHE: ${{ inputs.cache }}
+
+    # ------------------------------------------------------------------ toolchains
+    - name: Set up Node.js ${{ steps.detect.outputs.node-version }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.node-version != ''
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ steps.detect.outputs.node-version }}
+        package-manager-cache: false
+
+    - name: Set up Python ${{ steps.detect.outputs.python-version }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.python-version != ''
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ steps.detect.outputs.python-version }}
+
+    - name: Set up uv
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-uv != ''
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+    - name: Set up Java ${{ steps.detect.outputs.java-version }} (${{ steps.detect.outputs.java-distribution }})
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.java-version != ''
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: ${{ steps.detect.outputs.java-distribution }}
+        java-version: ${{ steps.detect.outputs.java-version }}
+        cache: ${{ steps.detect.outputs.java-cache }}
+
+    - name: Set up Gradle (project has no wrapper)
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-gradle != ''
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      with:
+        gradle-version: current
+        cache-disabled: true
+
+    - name: Set up sbt
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-sbt != ''
+      uses: sbt/setup-sbt@95665340d6dfc3a033181b5434050fc8f64a0fa3 # v1.6.0
+
+    - name: Set up Go ${{ steps.detect.outputs.go-version }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.go-version != ''
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ steps.detect.outputs.go-version }}
+        cache: ${{ steps.detect.outputs.go-cache-dependency-path != '' }}
+        cache-dependency-path: ${{ steps.detect.outputs.go-cache-dependency-path }}
+
+    - name: Set up Rust ${{ steps.detect.outputs.rust-toolchain }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.rust-toolchain != ''
+      shell: bash
+      env:
+        RUST_TOOLCHAIN: ${{ steps.detect.outputs.rust-toolchain }}
+      run: |
+        if ! command -v rustup >/dev/null 2>&1; then
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+        rustup default "$RUST_TOOLCHAIN"
+
+    - name: Set up .NET SDK
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dotnet-version != ''
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ steps.detect.outputs.dotnet-version }}
+
+    - name: Set up Ruby ${{ steps.detect.outputs.ruby-version }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.ruby-version != ''
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: ${{ steps.detect.outputs.ruby-version }}
+
+    - name: Set up PHP ${{ steps.detect.outputs.php-version }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.php-version != ''
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      with:
+        php-version: ${{ steps.detect.outputs.php-version }}
+        tools: composer
+        coverage: none
+
+    - name: Set up Dart ${{ steps.detect.outputs.dart-sdk }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dart-sdk != ''
+      uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      with:
+        sdk: ${{ steps.detect.outputs.dart-sdk }}
+
+    - name: Set up Flutter
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-flutter != ''
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      with:
+        channel: ${{ steps.detect.outputs.flutter-channel }}
+        flutter-version: ${{ steps.detect.outputs.flutter-version }}
+        cache: true
+
+    - name: Set up Erlang/OTP ${{ steps.detect.outputs.otp-version }} + Elixir ${{ steps.detect.outputs.elixir-version }}
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.elixir-version != ''
+      uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+      with:
+        otp-version: ${{ steps.detect.outputs.otp-version }}
+        elixir-version: ${{ steps.detect.outputs.elixir-version }}
+
+    - name: Set up Helm
+      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-helm != ''
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+    # ------------------------------------------------------------------ build
+    - name: Build packages
+      id: build
+      if: inputs.mode == 'build'
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/src/main.js" build
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_ECOSYSTEMS: ${{ inputs.ecosystems }}
+        INPUT_EXCLUDE: ${{ inputs.exclude }}
+        INPUT_MAX_DEPTH: ${{ inputs.max-depth }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        INPUT_RUN_TESTS: ${{ inputs.run-tests }}
+        INPUT_FAIL_FAST: ${{ inputs.fail-fast }}
+        INPUT_GO_TARGETS: ${{ inputs.go-targets }}
+        INPUT_DOCKER_SAVE: ${{ inputs.docker-save }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+
+    # ------------------------------------------------------------------ upload
+    - name: Upload packages
+      if: inputs.mode == 'build' && inputs.upload-artifacts == 'true' && !cancelled() && steps.build.outputs.count != '' && steps.build.outputs.count != '0'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.build.outputs.artifact-name }}
+        path: ${{ steps.build.outputs.output-dir }}
+        if-no-files-found: warn
+        retention-days: ${{ inputs.retention-days }}

@@ -1,0 +1,14 @@
+{
+  "name": "universal-package-builder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitHub Action: detect every package ecosystem in a repository, set up its toolchains and build distributable packages.",
+  "license": "MIT",
+  "main": "src/main.js",
+  "bin": { "upb": "src/main.js" },
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "detect": "node src/main.js detect"
+  }
+}
