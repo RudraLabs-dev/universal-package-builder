@@ -106,7 +106,7 @@ const npm = {
     return { cmd, env, cred };
   },
   async versions(st, name, registry, ctx) {
-    const r = await run(st.cmd[0], [...st.cmd.slice(1), 'view', name, 'versions', '--json', '--registry', registry], { cwd: ctx.tmp, env: st.env, quiet: true, label: `npm view ${name} versions` });
+    const r = await run(st.cmd[0], [...st.cmd.slice(1), 'view', name, 'versions', '--json', '--registry', registry], { cwd: ctx.tmp, env: st.env, quiet: true, label: `npm view ${name} versions --registry ${registry}` });
     if (!r.ok) return [];
     try {
       const v = JSON.parse(r.stdout);
@@ -462,7 +462,7 @@ const helm = {
     // stay as it was published: look first, like the package registries do on their own.
     if (st.bin && name && version) {
       const ref = `oci://${prefix}/${name}`;
-      const have = await run(st.bin, ['show', 'chart', ref, '--version', version, ...plain], { cwd: ctx.tmp, env: st.env, quiet: true, label: `helm show chart ${ref} --version ${version}` });
+      const have = await run(st.bin, ['show', 'chart', ref, '--version', version, ...plain], { cwd: ctx.tmp, env: st.env, quiet: true, label: ['helm show chart', ref, '--version', version, ...plain].join(' ') });
       if (have.ok) return ctx.skipExisting ? ok('exists', { destination }) : failed(`${name} ${version} is already in oci://${prefix}`);
     }
     if (ctx.dryRun) return ok('dry-run', { destination });
