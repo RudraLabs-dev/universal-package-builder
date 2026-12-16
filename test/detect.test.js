@@ -39,6 +39,8 @@ test('discovers every fixture ecosystem', () => {
     'php:php-lib',
     'python:detect-only/uv-workspace',
     'python:python-lib',
+    'rpm:detect-only/rpm-packaging/rpm',
+    'rpm:rpm-spec',
     'ruby:ruby-gem',
     'rust:rust-cli',
     'sbt:detect-only/sbt-app',
@@ -111,3 +113,34 @@ test('exclude, ecosystem filter and config overrides', () => {
   assert.equal(g.toolchain.go, '1.23');
 });
 
+test('rpm: specs are detected, other .spec files are not, and the plan picks container or host', () => {
+  const p = byId(discover({ root: FIX, env: bareEnv, maxDepth: 3 }).projects);
+  assert.ok(!Object.keys(p).some((i) => i.includes('pyinstaller-spec')), 'a PyInstaller .spec is not an RPM spec');
+  const hello = p['rpm:rpm-spec'];
+  assert.deepEqual([hello.name, hello.version, hello.meta.specs], ['hello-rpm', '1.2.0', ['hello-rpm.spec']]);
+  const widget = p['rpm:detect-only/rpm-packaging/rpm'];
+  assert.deepEqual([widget.name, widget.version], ['widget', null], 'a macro version is left to rpmspec');
+
+  const rpm = require('../src/ecosystems/packaging').find((e) => e.id === 'rpm');
+  const outRoot = path.join(FIX, '_packages');
+  const fakeB = (tools, runTests = true) => ({ has: (t) => tools.includes(t), env: { isRoot: true }, inputs: { runTests }, outDir: path.join(outRoot, 'rpm'), outRoot });
+
+  // Ubuntu runner with Docker: build in the default container, Source0 from the directory above rpm/.
+  const [cmd] = rpm.plan(widget, fakeB(['docker'])).build;
+  assert.equal(cmd[0], 'docker');
+  assert.ok(cmd.includes(`${path.join(FIX, 'detect-only', 'rpm-packaging')}:/src:ro`), cmd.join(' '));
+  assert.ok(cmd.includes('UPB_SPEC=rpm/widget.spec'));
+  assert.ok(cmd.includes('fedora:latest'));
+  // RPM-based host: build on the runner and install BuildRequires there.
+  const [host] = rpm.plan(hello, fakeB(['docker', 'rpmbuild', 'dnf'], false)).build;
+  assert.deepEqual(host.run.slice(0, 1), ['bash']);
+  assert.equal(host.env.UPB_INSTALL, '1');
+  assert.equal(host.env.UPB_NODEPS, '0');
+  assert.equal(host.env.UPB_NOCHECK, '1', 'run-tests: false skips %check');
+  // A config image always means a container; the output dir inside the sources is left out of Source0.
+  const custom = { ...hello, dir: FIX, path: '.', config: { image: 'almalinux:9', defines: { with_docs: '0' } } };
+  const [c2] = rpm.plan(custom, fakeB(['docker', 'rpmbuild', 'dnf'])).build;
+  assert.ok(c2.includes('almalinux:9'));
+  assert.ok(c2.includes('UPB_EXCLUDE=_packages'));
+  assert.ok(c2.includes('UPB_DEFINES=with_docs 0'));
+});

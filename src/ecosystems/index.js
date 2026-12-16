@@ -15,7 +15,7 @@ const ECOSYSTEMS = [
   require('./dotnet'),
   ...require('./scripting'), // ruby, php, dart/flutter, elixir, swift
   ...require('./native'), // cmake, autotools, make (fallback)
-  ...require('./packaging'), // docker, helm, debian, nfpm
+  ...require('./packaging'), // docker, helm, debian, rpm, nfpm
 ];
 
 const BY_ID = Object.fromEntries(ECOSYSTEMS.map((e) => [e.id, e]));

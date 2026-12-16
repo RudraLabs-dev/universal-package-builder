@@ -1,0 +1,3 @@
+#!/bin/sh
+# Greets the name given on the command line, or the world.
+echo "Hello, ${1:-world}!"

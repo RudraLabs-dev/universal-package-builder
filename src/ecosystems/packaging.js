@@ -1,9 +1,23 @@
 'use strict';
 // Packaging formats that sit next to a language project: container images,
-// Helm charts, Debian source packages and nFPM (deb/rpm/apk/archlinux).
+// Helm charts, Debian source packages, RPM .spec files and nFPM (deb/rpm/apk/archlinux).
 const path = require('path');
 const fsx = require('../util/fsx');
 const { safeName, yamlScalar } = require('./_shared');
+
+/** Setup step that fails early, with a useful message, when the container engine has no daemon. */
+function checkEngine(engine, what) {
+  return {
+    name: `check ${engine} daemon`,
+    fn: (bb) => {
+      try {
+        bb.capture(engine, ['info', '--format', '{{.ServerVersion}}']);
+      } catch {
+        throw new Error(`${engine} is installed but its daemon is not reachable — ${what} need a Linux runner with a running engine (e.g. ubuntu-latest)`);
+      }
+    },
+  };
+}
 
 const docker = {
   id: 'docker',
@@ -28,18 +42,7 @@ const docker = {
     const plan = {
       env: { DOCKER_BUILDKIT: '1' },
       install: [],
-      setup: [
-        {
-          name: `check ${engine} daemon`,
-          fn: (bb) => {
-            try {
-              bb.capture(engine, ['info', '--format', '{{.ServerVersion}}']);
-            } catch {
-              throw new Error(`${engine} is installed but its daemon is not reachable — container images need a Linux runner with a running engine (e.g. ubuntu-latest)`);
-            }
-          },
-        },
-      ],
+      setup: [checkEngine(engine, 'container images')],
       build: [[engine, 'build', '-f', p.meta.file, '-t', ref, ...labels.flatMap((l) => ['--label', l]), '.'], { name: 'record image', fn: (bb) => (bb.state.images = [...(bb.state.images || []), ref]) }],
       test: [],
       package: [],
@@ -159,4 +162,106 @@ const nfpm = {
   },
 };
 
-module.exports = [docker, helm, debian, nfpm];
+// Directories that usually hold only packaging files; a .spec inside one is
+// built from the sources of the directory above it.
+const RPM_PACKAGING_DIRS = new Set(['rpm', 'rpms', 'packaging', 'redhat', 'fedora', 'centos', 'rhel', 'dist', 'contrib', 'pkg', 'spec', 'specs']);
+const RPM_SCRIPT = path.join(__dirname, 'rpmbuild.sh');
+const DEFAULT_RPM_IMAGE = 'fedora:latest';
+
+/** An RPM spec, not a PyInstaller/other `.spec`: it has Name/Version tags and a build section. */
+function isRpmSpec(text) {
+  return /^Name\s*:/im.test(text) && /^Version\s*:/im.test(text) && /^%(description|prep|build|install|files)\b/m.test(text);
+}
+const specTag = (text, tag) => (text.match(new RegExp(`^${tag}\\s*:\\s*(\\S+)`, 'im')) || [])[1] || null;
+const literal = (v) => (v && !v.includes('%') ? v : null);
+
+/** Directory Source0 is made from: `source-dir` in the config, else the spec's directory minus packaging-only parents. */
+function rpmSourceDir(p) {
+  const cfg = p.config || {};
+  if (cfg['source-dir']) return path.resolve(p.dir, cfg['source-dir']);
+  const parts = p.path && p.path !== '.' ? p.path.split('/') : [];
+  let up = 0;
+  while (up < parts.length && RPM_PACKAGING_DIRS.has(parts[parts.length - 1 - up].toLowerCase())) up++;
+  return up ? path.resolve(p.dir, ...Array(up).fill('..')) : p.dir;
+}
+
+const rpm = {
+  id: 'rpm',
+  label: 'RPM package (.spec)',
+  os: ['linux'],
+  passive: true,
+  match: (names) => [...names].some((n) => n.endsWith('.spec')),
+  detect(ctx) {
+    const specs = [...ctx.names]
+      .filter((n) => n.endsWith('.spec'))
+      .sort()
+      .map((file) => ({ file, text: ctx.read(file) }))
+      .filter((s) => s.text && isRpmSpec(s.text));
+    if (!specs.length) return null;
+    const { file, text } = specs[0];
+    return {
+      name: literal(specTag(text, 'Name')) || path.basename(file, '.spec'),
+      version: literal(specTag(text, 'Version')),
+      claims: false,
+      toolchain: {},
+      meta: { specs: specs.map((s) => s.file) },
+    };
+  },
+  requires: () => [['docker', 'podman', 'rpmbuild']],
+  plan(p, b) {
+    const cfg = p.config || {};
+    const engine = ['docker', 'podman'].find((t) => b.has(t));
+    const rpmHost = b.has('rpmbuild') && (b.has('dnf') || b.has('yum'));
+    // A container gives the spec the distribution it was written for; the runner is used when it
+    // is RPM-based itself (e.g. a `container: fedora` job) or has rpmbuild but no container engine.
+    const native = !cfg.image && b.has('rpmbuild') && (rpmHost || !engine);
+    const srcDir = rpmSourceDir(p);
+    const exclude = [b.outRoot]
+      .filter((d) => d && fsx.isInside(d, srcDir) && path.resolve(d) !== path.resolve(srcDir))
+      .map((d) => fsx.toPosix(path.relative(srcDir, d)));
+    const defines = Object.entries(cfg.defines || {}).map(([k, v]) => `${k} ${v}`);
+    const common = {
+      UPB_NOCHECK: b.inputs.runTests ? '0' : '1',
+      UPB_DOWNLOAD: cfg['download-sources'] ? '1' : '0',
+      UPB_DEFINES: defines.join('\n'),
+      UPB_EXCLUDE: exclude.join('\n'),
+    };
+    const specRel = (spec) => fsx.toPosix(path.relative(srcDir, path.join(p.dir, spec)));
+    const step = (spec) => {
+      if (native) {
+        const sudo = !b.env.isRoot && b.has('sudo') ? 'sudo' : '';
+        return {
+          name: `rpmbuild ${spec}`,
+          run: ['bash', RPM_SCRIPT],
+          env: { ...common, UPB_SRC: srcDir, UPB_SPEC: specRel(spec), UPB_OUT: b.outDir, UPB_INSTALL: rpmHost && (b.env.isRoot || sudo) ? '1' : '0', UPB_SUDO: sudo, UPB_NODEPS: rpmHost ? '0' : '1' },
+        };
+      }
+      const env = { ...common, UPB_SRC: '/src', UPB_SPEC: specRel(spec), UPB_OUT: '/out', UPB_INSTALL: '1' };
+      // Rootless podman maps the container's root to the runner user; docker needs the files handed back.
+      if (engine === 'docker' && typeof process.getuid === 'function') env.UPB_OWNER = `${process.getuid()}:${process.getgid()}`;
+      return [
+        engine, 'run', '--rm',
+        '-v', `${srcDir}:/src:ro`, '-v', `${b.outDir}:/out`, '-v', `${RPM_SCRIPT}:/usr/local/bin/upb-rpmbuild.sh:ro`,
+        ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+        cfg.image || DEFAULT_RPM_IMAGE, 'bash', '/usr/local/bin/upb-rpmbuild.sh',
+      ];
+    };
+    return {
+      setup: native
+        ? []
+        : [
+            engine
+              ? checkEngine(engine, 'RPM builds in a container')
+              : { name: 'check container engine', fn: () => { throw new Error('`image` is set for this spec, but neither docker nor podman is installed'); } },
+          ],
+      install: [],
+      // %check runs inside rpmbuild; run-tests: false passes --nocheck.
+      build: p.meta.specs.map(step),
+      test: [],
+      package: [],
+      artifacts: [],
+    };
+  },
+};
+
+module.exports = [docker, helm, debian, rpm, nfpm];

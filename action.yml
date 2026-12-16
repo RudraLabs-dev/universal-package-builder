@@ -16,7 +16,7 @@ inputs:
     description: "Build only these project ids (comma/newline separated), e.g. the matrix.id of a detect-mode matrix. Empty = all."
     default: ''
   ecosystems:
-    description: "Restrict to these ecosystems (comma separated: node,python,maven,gradle,sbt,go,rust,dotnet,ruby,php,dart,elixir,swift,cmake,autotools,make,docker,helm,debian,nfpm) or 'auto'."
+    description: "Restrict to these ecosystems (comma separated: node,python,maven,gradle,sbt,go,rust,dotnet,ruby,php,dart,elixir,swift,cmake,autotools,make,docker,helm,debian,rpm,nfpm) or 'auto'."
     default: 'auto'
   exclude:
     description: "Directory globs to skip (comma/newline separated), e.g. 'examples/**, test/fixtures/**'."

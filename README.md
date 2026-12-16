@@ -50,13 +50,14 @@ That is the whole workflow for most repositories. Packages land in `_packages/<e
 | `docker` | `Dockerfile`, `Containerfile` | `docker build` with OCI labels | local image (+ `.tar` with `docker-save`) |
 | `helm` | `Chart.yaml` | `helm dependency build` → `helm lint` | `helm package` `.tgz` |
 | `debian` | `debian/control` + `debian/rules` | `apt-get build-dep` → `dpkg-buildpackage -b` | `.deb` |
+| `rpm` | `*.spec` (RPM specs only, not PyInstaller) | `rpmbuild -ba` in a Fedora container, or on the runner if it is RPM-based; `BuildRequires` via `dnf builddep` | `.rpm` + `.src.rpm` |
 | `nfpm` | `nfpm.yaml` | nFPM (installed on demand) | `.deb`, `.rpm`, `.apk` (+ `archlinux` via config) |
 
 Every row is built end to end on real GitHub-hosted runners in this repository's CI on each change
 (see [Development](#development)). If a project of yours is detected but does not build, please
 [open an issue](https://github.com/RudraLabs-dev/universal-package-builder/issues) with the project layout and the step log.
 
-Within one directory, language builds run before Docker / Helm / nFPM / Debian packaging, so a `Dockerfile`
+Within one directory, language builds run before Docker / Helm / Debian / RPM / nFPM packaging, so a `Dockerfile`
 can `COPY target/app.jar` that the Maven build just produced.
 
 Adding another ecosystem is one small module. See [Extending](#extending).
@@ -200,10 +201,25 @@ Keys under `projects` are the ids printed by the detect step. Any phase (`setup`
     "node:web":                 { "env": { "NODE_ENV": "production" } },
     "dotnet:src/LegacyApp":     { "runs-on": "windows-latest" },
     "docker:tools/devcontainer": { "skip": "dev-only image" },
-    "nfpm:packaging":           { "packagers": ["deb", "rpm", "archlinux"] }
+    "nfpm:packaging":           { "packagers": ["deb", "rpm", "archlinux"] },
+    "rpm:packaging/rpm":        { "image": "almalinux:9", "defines": { "with_docs": "0" } }
   }
 }
 ```
+
+### RPM packages
+
+A `.spec` file is built with `rpmbuild -ba`, which also runs its `%check` (skipped with `run-tests: false`).
+
+* **Where:** in a `fedora:latest` container by default, so the spec gets the distribution it was written for. Set
+  `image` (e.g. `almalinux:9`, `rockylinux/rockylinux:9`) to target another one. On a runner that is RPM-based itself
+  (a self-hosted Fedora/RHEL runner, or a `container:` job), or one with `rpmbuild` and no Docker, it runs there instead.
+* **Sources:** `Source0` is made from the checked-out sources as a tarball that unpacks to the directory
+  `%setup`/`%autosetup` expects, so you build the commit, not a release download. Other sources and patches are
+  taken from next to the spec, or downloaded when they are URLs. A spec in a packaging-only directory
+  (`rpm/`, `packaging/`, `dist/`, `redhat/`, …) is built from the directory above it; `source-dir` overrides that.
+* **Config keys** for an `rpm:` project: `image`, `defines` (macros passed as `--define`), `source-dir`, and
+  `download-sources: true` to fetch a remote `Source0` instead of making it.
 
 ## Run it locally
 
@@ -223,7 +239,6 @@ node src/main.js build  --path ../my-repo --run-tests --output-dir /tmp/pkgs
 
 ### Known limitations
 
-* RPM `.spec` files are not built directly: use `nfpm.yaml` or CMake/CPack for RPMs.
 * iOS / signed macOS and Android release builds need signing material and are out of scope.
 * Caching is only enabled where it is safe without extra configuration (JVM, Go). For Node/Python, add your own `actions/cache` if builds are slow.
 * With `mode: build` in a single job, the toolchain for each language is set up once, so a monorepo whose projects need *different* versions of the same toolchain should use the matrix pattern.
