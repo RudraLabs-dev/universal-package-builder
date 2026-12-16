@@ -11,6 +11,7 @@ module.exports = {
   id: 'dotnet',
   label: '.NET',
   os: ['linux', 'macos', 'windows'],
+  stampsVersion: true,
   match: (names) => [...names].some((n) => SLN.test(n) || PROJ.test(n)),
 
   detect(ctx) {

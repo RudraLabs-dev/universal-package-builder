@@ -5,6 +5,7 @@
 //  3. "passive" packaging formats that live next to a language project.
 //
 // Adding an ecosystem = one object with { id, label, os, match, detect, requires, plan }.
+// `stampsVersion: true` says that its plan puts the `version` input into the package.
 // See CONTRIBUTING section in README.md.
 const ECOSYSTEMS = [
   require('./node'),

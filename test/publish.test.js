@@ -279,6 +279,25 @@ test('github-release: a new release is drafted, filled, checksummed and publishe
   }
 });
 
+test('github-release: two different files of one name fail; for an SBOM the error says what to change', async () => {
+  // one project built on two runners, each with sbom on: the same names, other bytes
+  const { ws, out } = workspace({
+    'packages-linux-x64/node/web-1.0.0.spdx.json': '{"spdxVersion":"SPDX-2.3","creationInfo":{"created":"2026-12-16T10:00:00Z"}}',
+    'packages-macos-arm64/node/web-1.0.0.spdx.json': '{"spdxVersion":"SPDX-2.3","creationInfo":{"created":"2026-12-16T10:00:07Z"}}',
+    'packages-linux-x64/go/cli': 'ELF',
+    'packages-macos-arm64/go/cli': 'Mach-O',
+  });
+  await withEnv({}, async () => {
+    const { results } = await publishAll({ env: ghEnv(ws), inputs: inputs(out, { targets: ['github-release'], dryRun: true, failFast: false }) });
+    const r = byFile(results);
+    assert.equal(r['packages-linux-x64/node/web-1.0.0.spdx.json'].status, 'dry-run');
+    assert.equal(r['packages-macos-arm64/node/web-1.0.0.spdx.json'].status, 'failed');
+    assert.match(r['packages-macos-arm64/node/web-1.0.0.spdx.json'].detail, /two different files are named web-1\.0\.0\.spdx\.json .*turn sbom on in one of the jobs/);
+    assert.match(r['packages-macos-arm64/go/cli'].detail, /two different files are named cli .*must be unique$/);
+    assert.equal(process.exitCode, 1);
+  });
+});
+
 // ------------------------------------------------------------------ registry clients (stand-ins; POSIX)
 
 test('npm: token, dist-tags, existing versions, older lines and trusted publishing', { skip: !posix && 'stand-in tools are POSIX scripts' }, async () => {

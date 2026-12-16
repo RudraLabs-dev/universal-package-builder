@@ -117,7 +117,10 @@ order of the ecosystem list within a folder. For each project:
 4. **Run the phases:** `setup`, `install`, `build`, `test` (only with [`run-tests`](Inputs-and-Outputs.md#run-tests)),
    `package`.
 5. **Collect the packages:** new files in `<output-dir>/<ecosystem>/`, plus the files matched by the
-   globs, copied in. Then each file's size and SHA-256 are recorded.
+   globs, copied in.
+6. **Write the SBOM** with [`sbom`](Inputs-and-Outputs.md#sbom), when the project produced a file or an image:
+   `src/sbom.js` runs Syft on the project folder, or on the image, and writes the SBOM next to the packages.
+   Then each file's size and SHA-256 are recorded.
 
 Every project runs inside a collapsible log group, `📦 <id> — <label> (<name>@<version>)`. A failing project
 is reported as an error annotation, and the next project starts.

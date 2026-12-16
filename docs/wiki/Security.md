@@ -37,6 +37,7 @@ Besides your dependencies, a build may fetch:
 | URL sources of RPM specs | a `Source` or `Patch` is a URL | that URL |
 | `twine` 7.0.0 | publish mode publishes to a Python index | PyPI, into a private virtual environment |
 | npm 11.21.3 | publish mode needs a newer npm than the runner's (trusted publishing, `npm-stage`) | the npm registry, into a temporary folder |
+| Syft 1.57.2 | [`sbom`](Inputs-and-Outputs.md#sbom) is on and no `syft` 1.57.2 is on `PATH` | the Syft release on GitHub, checked against its pinned SHA-256, into the tool cache |
 
 To make builds repeatable, pin what you can: commit lockfiles, pin `packageManager` with its hash
 (`pnpm@9.12.0+sha512.…`), give RPM builds an `image` with a fixed tag or digest, and install tools such as
@@ -163,6 +164,9 @@ gh attestation verify app-1.2.3.tgz --repo OWNER/REPO
 
 The attestation proves that the file was built by that workflow, from that commit. It does not prove that the
 build scripts are harmless: that is what review and the two-job pattern are for.
+
+With [`sbom`](Inputs-and-Outputs.md#sbom), each project also gets an SPDX or CycloneDX SBOM that lists its
+dependencies. The SBOMs are in `SHA256SUMS`, so the same attestation covers them.
 
 ## What the action does with your files
 

@@ -9,6 +9,7 @@ const { matchFiles } = require('./util/glob');
 const { log, group } = require('./util/gha');
 const { BY_ID } = require('./ecosystems');
 const { envFor: cacheEnvFor } = require('./cache');
+const { writeSbom } = require('./sbom');
 
 const PHASES = ['setup', 'install', 'build', 'test', 'package'];
 const MARKER = '.package-builder-output';
@@ -117,7 +118,7 @@ function missingTools(eco, p, b) {
   return groups.filter((alts) => !alts.some((t) => (t.startsWith('./') || /\.(cmd|bat)$/.test(t) ? fsx.isFile(path.join(p.dir, t)) : b.has(t))));
 }
 
-async function buildProject(p, { env, inputs }) {
+async function buildProject(p, { env, inputs, others = [] }) {
   const eco = BY_ID[p.ecosystem];
   const outDir = path.join(inputs.outputDir, p.ecosystem);
   fsx.mkdirp(outDir);
@@ -156,7 +157,12 @@ async function buildProject(p, { env, inputs }) {
       }
       if (plain.some((g) => !g.startsWith('!'))) for (const f of matchFiles(p.dir, plain, { skipAbs: [inputs.outputDir] })) fsx.copyInto(f, outDir);
 
-      const produced = listFiles(outDir).filter((f) => !before.has(f));
+      let produced = listFiles(outDir).filter((f) => !before.has(f));
+      // An SBOM for a project that produced something (files, or an image in the engine).
+      if (inputs.sbom && inputs.sbom.length && (produced.length || (b.state.images || []).length)) {
+        console.log(`\x1b[35m▶ sbom: ${inputs.sbom.join(', ')} (Syft)\x1b[0m`);
+        produced = produced.concat(await writeSbom(p, b, { formats: inputs.sbom, others }));
+      }
       const artifacts = produced.map((f) => ({
         project: p.id,
         ecosystem: p.ecosystem,
@@ -196,7 +202,9 @@ function fmtSize(n) {
   return `${(n / 1024 ** 2).toFixed(1)} MB`;
 }
 
-async function buildAll(projects, { env, inputs }) {
+/** `all`: every project that was found, also those not selected, so that SBOMs leave nested ones out. */
+async function buildAll(projects, { env, inputs, all }) {
+  const others = (all || projects).map((o) => o.dir);
   prepareOutputDir(inputs.outputDir, env);
   const results = [];
   let stop = false;
@@ -205,7 +213,7 @@ async function buildAll(projects, { env, inputs }) {
     else if (p.skip) results.push({ project: p, status: 'skipped', reason: p.skip, artifacts: [], images: [] });
     else if (!p.os.includes(env.os)) results.push({ project: p, status: 'skipped', reason: `not buildable on ${env.os} — run it on '${p.runsOn}'`, artifacts: [], images: [] });
     else {
-      const r = await buildProject(p, { env, inputs });
+      const r = await buildProject(p, { env, inputs, others });
       results.push(r);
       if (r.status === 'failed' && inputs.failFast) stop = true;
     }

@@ -11,6 +11,7 @@ const { probe } = require('./env');
 const { discover, toolchainPlan, publicProject } = require('./detect');
 const { buildAll, fmtSize } = require('./build');
 const { cachePlan, pruneCommands } = require('./cache');
+const { parseFormats } = require('./sbom');
 const { publishAll, planPublish, readPublishInputs } = require('./publish');
 
 function applyCliArgs(argv) {
@@ -44,6 +45,7 @@ function readInputs(env) {
     dockerSave: gha.boolInput('docker-save', false),
     version: gha.input('version', '') || env.tagVersion,
     config: gha.input('config', ''),
+    sbom: parseFormats(gha.input('sbom', 'false')),
     depsCache: gha.boolInput('cache', true) ? parseCachePlan(process.env.UPB_CACHE) : parseCachePlan(''),
   };
 }
@@ -119,7 +121,7 @@ const toolchainText = (p) =>
 const ecoText = (p) => (p.meta.pm ? `${p.label} (${p.meta.pm})` : p.meta.frontend ? `${p.label} (${p.meta.frontend})` : p.label);
 
 function modeDetail(mode, inputs) {
-  if (mode === 'build') return ` · tests ${inputs.runTests ? 'on' : 'off'}${inputs.version ? ` · version \`${inputs.version}\`` : ''}`;
+  if (mode === 'build') return ` · tests ${inputs.runTests ? 'on' : 'off'}${inputs.sbom.length ? ` · SBOM ${inputs.sbom.join(', ')}` : ''}${inputs.version ? ` · version \`${inputs.version}\`` : ''}`;
   if (mode === 'publish') return ` · ${inputs.targets.join(', ')}${inputs.dryRun ? ' · dry run' : ''} · skip-existing ${inputs.skipExisting ? 'on' : 'off'}`;
   return '';
 }
@@ -230,7 +232,7 @@ async function main() {
   if (!active.length) gha.log.warn('No buildable project found. Check `path`, `max-depth`, `ecosystems` or `exclude`.');
   const cached = cacheStatus(inputs.depsCache);
   if (cached) gha.log.info(`Dependency cache: ${cached}`);
-  const { results, artifacts } = await buildAll(selected, { env, inputs });
+  const { results, artifacts } = await buildAll(selected, { env, inputs, all: projects });
   const failed = results.filter((r) => r.status === 'failed');
   if (!failed.length) finishCache(inputs.depsCache, env);
   const images = results.flatMap((r) => r.images);

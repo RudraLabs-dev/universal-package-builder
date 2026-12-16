@@ -3,6 +3,7 @@
 // dependency: list the entries of a .tar (seeking past file contents, so a
 // multi-gigabyte image tarball costs a few reads), stream a .tgz and keep only
 // the entries asked for, and read single files out of a .zip (.whl, .nupkg).
+// extractFile writes one file of a downloaded tool's .tar.gz or .zip to disk.
 const fs = require('fs');
 const zlib = require('zlib');
 
@@ -92,12 +93,16 @@ function tarRead(file, names) {
 }
 
 function tarListFd(fd) {
-  const total = fs.fstatSync(fd).size;
   const read = (pos, len) => {
     const b = Buffer.alloc(len);
     const n = fs.readSync(fd, b, 0, len, pos);
     return n === len ? b : b.subarray(0, n);
   };
+  return tarEntries(read, fs.fstatSync(fd).size);
+}
+
+/** The entries of a tar, through `read(pos, len)`: a file or a buffer. */
+function tarEntries(read, total) {
   const out = [];
   let pos = 0;
   let longName = null;
@@ -254,8 +259,8 @@ function zipList(fd) {
   return out;
 }
 
-function zipEntry(fd, e) {
-  if (e.size > MAX_ENTRY || e.csize > MAX_ENTRY) throw new Error(`zip: ${e.name} is too large to read`);
+function zipEntry(fd, e, max = MAX_ENTRY) {
+  if (e.size > max || e.csize > max) throw new Error(`zip: ${e.name} is too large to read`);
   const lh = Buffer.alloc(30);
   fs.readSync(fd, lh, 0, 30, e.local);
   if (lh.readUInt32LE(0) !== 0x04034b50) throw new Error('zip: bad local header');
@@ -263,7 +268,7 @@ function zipEntry(fd, e) {
   const data = Buffer.alloc(e.csize);
   fs.readSync(fd, data, 0, e.csize, start);
   if (e.method === 0) return data;
-  if (e.method === 8) return zlib.inflateRawSync(data, { maxOutputLength: MAX_ENTRY });
+  if (e.method === 8) return zlib.inflateRawSync(data, { maxOutputLength: max });
   throw new Error(`zip: compression method ${e.method} is not supported`);
 }
 
@@ -280,4 +285,30 @@ function zipRead(file, want) {
   }
 }
 
-module.exports = { tarList, tarRead, tgzScan, zipRead, parsePax, parseHeader };
+/**
+ * Write the regular file `entry` of a .tar.gz or .zip archive to `dest`. Meant for a download
+ * whose checksum was checked: the entry is read into memory, up to `max` bytes.
+ */
+function extractFile(archive, entry, dest, max = 1024 * 1024 * 1024) {
+  const fd = fs.openSync(archive, 'r');
+  let data = null;
+  try {
+    const magic = Buffer.alloc(2);
+    fs.readSync(fd, magic, 0, 2, 0);
+    if (magic[0] === 0x50 && magic[1] === 0x4b) {
+      const e = zipList(fd).find((x) => cleanName(x.name) === entry);
+      if (!e) throw new Error(`zip: ${entry} not found in ${archive}`);
+      data = zipEntry(fd, e, max);
+    } else if (magic[0] === 0x1f && magic[1] === 0x8b) {
+      const tar = zlib.gunzipSync(fs.readFileSync(archive), { maxOutputLength: max });
+      const e = tarEntries((pos, len) => tar.subarray(pos, pos + len), tar.length).find((x) => (x.type === '0' || x.type === '7') && x.name === entry);
+      if (!e) throw new Error(`tar: ${entry} not found in ${archive}`);
+      data = tar.subarray(e.offset, e.offset + e.size);
+    } else throw new Error(`${archive} is neither a .tar.gz nor a .zip`);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.writeFileSync(dest, data);
+}
+
+module.exports = { tarList, tarRead, tgzScan, zipRead, extractFile, parsePax, parseHeader };

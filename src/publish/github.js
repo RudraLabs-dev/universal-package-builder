@@ -128,7 +128,9 @@ const release = {
     const clash = st.names.get(name);
     if (clash) {
       if (clash.sha256 === item.sha256) return { status: 'exists', detail: `same file as ${clash.rel}` };
-      return { status: 'failed', detail: `two different files are named ${name} (${clash.rel} and ${item.rel}); a release asset name must be unique` };
+      // one project built on several runners writes its SBOMs under the same names on each
+      const sbom = /\.(spdx|cdx)\.json$/i.test(name) ? ' (an SBOM: turn sbom on in one of the jobs that build this project)' : '';
+      return { status: 'failed', detail: `two different files are named ${name} (${clash.rel} and ${item.rel}); a release asset name must be unique${sbom}` };
     }
     st.names.set(name, item);
     const have = st.assets.get(name);

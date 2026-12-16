@@ -237,6 +237,7 @@ To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 | `version` | tag | Version for Docker/Helm/nFPM/.NET/Go stamping |
 | `go-targets` | runner platform | e.g. `linux/amd64,darwin/arm64,windows/amd64` |
 | `docker-save` | `false` | Export images as `.tar` |
+| `sbom` | `false` | An SBOM per project: `true`/`spdx` (SPDX 2.3 JSON), `cyclonedx`, or both (Syft 1.57.2, pinned) |
 | `config` | `.github/package-builder.json` | Per-project overrides |
 
 Publish mode:
@@ -318,7 +319,7 @@ node src/main.js publish --output-dir /tmp/pkgs --publish-to npm,pypi --dry-run
 ## Design notes
 
 * **Zero runtime dependencies.** The action runs straight from the checkout: no `dist/` bundle, nothing to audit but this repo.
-* **Supply chain.** Every third-party action is pinned to a full commit SHA; packages get a `SHA256SUMS` file ready for `attest-build-provenance`.
+* **Supply chain.** Every third-party action is pinned to a full commit SHA; packages get a `SHA256SUMS` file ready for `attest-build-provenance`, and with `sbom` an SPDX or CycloneDX SBOM per project, made by a Syft release checked against its pinned SHA-256.
 * **Safe output handling.** The output directory is only wiped if this action created it; artifacts from different projects never overwrite each other.
 * **Publishing is a separate mode.** A build never publishes; `mode: publish` does, in a job of its own, with each registry's official client.
 * **Dependency cache, not build cache.** Downloads are cached per job, keyed on the lockfiles, and saved only after a build that worked; every package is still built from the checkout.

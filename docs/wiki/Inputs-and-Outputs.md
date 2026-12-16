@@ -24,6 +24,7 @@ Every input is a string, as in all GitHub Actions. Lists take commas or new line
 | [`version`](#version) | the tag, on tag builds | detect, build | version stamped into packages |
 | [`go-targets`](#go-targets) | the runner's platform | build | Go cross-compilation targets |
 | [`docker-save`](#docker-save) | `false` | build | also save images as `.tar` files |
+| [`sbom`](#sbom) | `false` | build | write an SBOM for each project: `spdx`, `cyclonedx` or both |
 | [`config`](#config) | `.github/package-builder.json` | detect, build | per-project configuration file |
 | [`publish-to`](#publish-to) | | publish | where to publish: `npm`, `pypi`, `nuget`, `rubygems`, `images`, `helm`, `github-release` |
 | [`dry-run`](#dry-run) | `false` | publish | check everything, upload nothing |
@@ -203,6 +204,52 @@ the runner's own platform. See [go](Ecosystems.md#go).
 `true` also writes every image built from a `Dockerfile` or `Containerfile` to
 `<output-dir>/docker/<image>-<tag>.tar` with `docker save` (or `podman save`), so it is uploaded with the other
 packages and can be loaded in another job.
+
+### sbom
+
+Writes a software bill of materials for each project that produced a package, next to its packages:
+
+| Value | Files |
+|---|---|
+| `false` (default) | none |
+| `true` or `spdx` | `<package>-<version>.spdx.json`, SPDX 2.3 JSON |
+| `cyclonedx` | `<package>-<version>.cdx.json`, CycloneDX JSON |
+| `spdx, cyclonedx` | both |
+
+`<version>` is the package's: the [`version`](#version) input for the ecosystems that stamp it into the
+package, otherwise the one in the manifest.
+
+The SBOMs are listed in `SHA256SUMS` and the [`artifacts`](#build-outputs) output, are uploaded with the
+packages, and become release assets in [publish mode](Publishing.md#github-releases); the registries never
+receive them. When two projects of one ecosystem have the same name and version, the second file gets the
+project's path added (`web-1.0.0-apps-web.spdx.json`). A project built on several runners writes the same
+names on each, and a release takes one file per name: turn `sbom` on in one of those jobs, for example
+`sbom: ${{ matrix.os == 'ubuntu-latest' }}`.
+
+They are made with [Syft](https://github.com/anchore/syft) 1.57.2. The action downloads it from the Syft
+release on GitHub, checks the archive against the SHA-256 that release published (kept in `src/sbom.js`),
+and keeps the binary in the runner's tool cache. A `syft` on `PATH` is used instead only when it is version
+1.57.2, which is how air-gapped runners get SBOMs. Syft looks for nothing on the network while it scans.
+
+What an SBOM lists:
+
+* **A project folder** is scanned with the catalogers of its own ecosystem, so an npm package's SBOM lists npm
+  packages even when a `pyproject.toml` sits next to its `package.json`. Syft reads the lockfiles and
+  manifests, and what the build left in the folder, such as .NET's `*.deps.json` and the jars in `target/`.
+  Left out: projects nested in the folder (they get their own SBOM), the output folder, `.git`,
+  `node_modules`, and virtual environments (`.venv`, `venv`, `.tox`, `.nox`).
+* **A container image project** is scanned as the image it built (`docker:<image>` or `podman:<image>`):
+  the operating system's packages and the language packages installed in it.
+* Ecosystems without catalogers of their own (CMake, Autotools, Make, Debian, RPM, nFPM, Helm) get everything
+  Syft finds in the folder, except GitHub Actions workflows.
+
+An SBOM is only as complete as the lockfiles: commit them. Python needs a lockfile or a requirements file for
+the dependencies to appear (`uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `requirements*.txt`), and
+Gradle needs [dependency locking](https://docs.gradle.org/current/userguide/dependency_locking.html)
+(`gradle.lockfile`); a Maven SBOM lists the dependencies `pom.xml` declares. A `.syft.yaml` in the project
+folder is read by Syft, so a project can tune its own SBOM.
+
+A failing scan fails the project, like any other build step.
 
 ### config
 

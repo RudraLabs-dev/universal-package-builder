@@ -7,6 +7,7 @@ module.exports = {
   id: 'go',
   label: 'Go',
   os: ['linux', 'macos', 'windows'],
+  stampsVersion: true,
   match: (names) => names.has('go.mod'),
 
   detect(ctx) {

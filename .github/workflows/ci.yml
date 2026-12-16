@@ -67,15 +67,17 @@ jobs:
           project: ${{ matrix.id }}
           run-tests: true
           docker-save: true
+          sbom: true
           retention-days: 3
-      - name: Assert packages were produced
+      - name: Assert packages and the SBOM were produced
         shell: bash
         env:
           COUNT: ${{ steps.build.outputs.count }}
           FILES: ${{ steps.build.outputs.artifact-paths }}
         run: |
           echo "$FILES"
-          test "${COUNT:-0}" -gt 0 || { echo "::error::no package produced"; exit 1; }
+          test "${COUNT:-0}" -gt 1 || { echo "::error::no package produced"; exit 1; }
+          node test/helpers/check-sbom.js spdx 1
 
   # The dependency cache end to end: the e2e jobs saved their caches, so building the same
   # project again must restore one from its exact key, made in another job.
@@ -270,11 +272,12 @@ jobs:
       - name: Check the rehearsal
         env:
           PUBLISHED: ${{ steps.release.outputs.published }}
-        # Image tarballs stay out of releases.
+        # Image tarballs stay out of releases; SBOMs go in.
         run: |
           echo "$PUBLISHED" | jq -r '.[] | [.file, .status] | @tsv'
           echo "$PUBLISHED" | jq -e 'length > 0 and all(.[]; .status == "dry-run")' > /dev/null
           echo "$PUBLISHED" | jq -e 'any(.[]; .file | test("hello_gem-[^/]+\\.gem$")) and all(.[]; .file | test("docker-app-[^/]+\\.tar$") | not)' > /dev/null
+          echo "$PUBLISHED" | jq -e 'any(.[]; .file | test("hello-rs-[^/]+\\.spdx\\.json$"))' > /dev/null
 
       - name: Registry logs
         if: failure()
@@ -306,6 +309,7 @@ jobs:
         with:
           path: test/fixtures/${{ matrix.fixture }}
           run-tests: true
+          sbom: cyclonedx
           artifact-name: cross-os-${{ matrix.fixture }}-${{ matrix.os }}
           retention-days: 3
       - name: Assert package count
@@ -313,7 +317,11 @@ jobs:
         env:
           COUNT: ${{ steps.build.outputs.count }}
           EXPECT: ${{ matrix.expect }}
-        run: test "$COUNT" = "$EXPECT" || { echo "::error::expected $EXPECT packages, got $COUNT"; exit 1; }
+          FILES: ${{ steps.build.outputs.artifact-paths }}
+        # the packages and one CycloneDX SBOM
+        run: |
+          test "$COUNT" = "$((EXPECT + 1))" || { echo "::error::expected $EXPECT packages and an SBOM, got $COUNT files"; exit 1; }
+          node test/helpers/check-sbom.js cyclonedx 1
 
   # Everything macOS in one job: free accounts get 5 concurrent macOS runners, and a
   # capacity cancellation then costs one re-run instead of five.
@@ -331,16 +339,19 @@ jobs:
           path: test/fixtures
           project: node:node-npm, gradle:gradle-app, rust:rust-cli, cmake:cmake-cpack, swift:swift-cli
           run-tests: true
+          sbom: true
           artifact-name: macos
           retention-days: 3
       - name: Assert package count
         env:
           COUNT: ${{ steps.build.outputs.count }}
           FAILED: ${{ steps.build.outputs.failed }}
-        # npm 1 + gradle 1 + rust 2 (binary + crate) + cpack 1 + swift 1
+          FILES: ${{ steps.build.outputs.artifact-paths }}
+        # npm 1 + gradle 1 + rust 2 (binary + crate) + cpack 1 + swift 1, and an SBOM for each project
         run: |
           test -z "$FAILED" || { echo "::error::failed: $FAILED"; exit 1; }
-          test "$COUNT" = "6" || { echo "::error::expected 6 packages, got $COUNT"; exit 1; }
+          test "$COUNT" = "11" || { echo "::error::expected 6 packages and 5 SBOMs, got $COUNT files"; exit 1; }
+          node test/helpers/check-sbom.js spdx 5
 
   go-cross-compile:
     runs-on: ubuntu-latest

@@ -259,7 +259,8 @@ Two cases fail even with `skip-existing: true`:
 * A release asset with the same name and a **different** digest. The file was rebuilt with other content;
   publish a new version, or delete the asset first.
 * Two different files with the same name for one release (from two artifacts). Release assets are flat, so
-  rename one in its build.
+  rename one in its build. The SBOMs of a project built on several runners are such files: write them in one
+  of the jobs (see [`sbom`](Inputs-and-Outputs.md#sbom)).
 
 Image tags are pushed again on purpose: a registry moves a tag to the new image, which is what tags such as
 `latest` are for. Charts are checked because a chart version is expected to stay as it was published, while

@@ -139,8 +139,9 @@ own `SHA256SUMS`, so write a combined one:
 
 ## Release on a tag with provenance
 
-On a `v1.2.3` tag, build everything with `1.2.3` as the version, attest SLSA build provenance for every
-package, and attach the packages to a GitHub release with [publish mode](Publishing.md#github-releases).
+On a `v1.2.3` tag, build everything with `1.2.3` as the version, with an [SBOM](Inputs-and-Outputs.md#sbom) for
+each project, attest SLSA build provenance for every package and SBOM, and attach them to a GitHub release with
+[publish mode](Publishing.md#github-releases).
 
 The work is split in two jobs on purpose. The **build** job runs your build scripts and your dependencies'
 install scripts, so it gets no write permission and no secrets. The **release** job never runs your code: it
@@ -170,6 +171,7 @@ jobs:
         uses: RudraLabs-dev/universal-package-builder@v1
         with:
           run-tests: true
+          sbom: true
           go-targets: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
 
   release:
@@ -265,7 +267,9 @@ jobs:
 
 The artifact name already contains the OS and the architecture (`packages-windows-x64`, `packages-macos-arm64`),
 so the jobs do not collide. A project whose ecosystem cannot build on the runner's OS (a `Dockerfile` on
-Windows, say) is reported as skipped, with the runner it needs.
+Windows, say) is reported as skipped, with the runner it needs. For an [SBOM](Inputs-and-Outputs.md#sbom),
+set `sbom: ${{ matrix.os == 'ubuntu-latest' }}`: each job would write it under the same name, and a release
+takes one file per name.
 
 Free GitHub accounts get only five concurrent macOS jobs, and macOS runners are the ones most often short of
 capacity. Keep macOS work in as few jobs as you can.

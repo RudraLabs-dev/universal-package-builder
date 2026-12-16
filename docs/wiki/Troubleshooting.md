@@ -55,6 +55,7 @@ To see what would be built without building anything, run the action with `mode:
 | `could not create a build venv (…); falling back to python` | The Python build tools are installed into the system Python instead. |
 | `output-dir … already exists and was not created by this action; existing files are kept` | The folder was there before; nothing in it is deleted. |
 | `<eco>: detection failed in <folder>: …` | A manifest could not be read; the scan went on without it. |
+| `sbom must be true, false, spdx, cyclonedx or both (got '…')` | The [`sbom`](Inputs-and-Outputs.md#sbom) input has another value. Nothing was built. |
 | `Could not prune the uv cache (…); it is saved as it is` | `uv cache prune --ci` failed before the [dependency cache](Toolchains-and-Runners.md#caching) was saved. The build is not affected. |
 
 Projects can also end as **skipped**, with the reason in the summary: `skip` in the configuration, a Ruby
@@ -104,6 +105,18 @@ updated lockfile.
 A lockfile counts only when it sits next to the `package.json` that is built (for a workspace, the root's). A
 lockfile further up, from another project, still decides the package manager, but the install then runs
 without the frozen flag (`npm install` instead of `npm ci`).
+
+## SBOMs
+
+| Message | Meaning |
+|---|---|
+| `syft_1.57.2_<os>_<arch>.<ext> does not match its pinned SHA-256 (expected …, got …)` | The download is not the published Syft release: a proxy that rewrites downloads, or a broken transfer. Nothing was run. Re-run; if it persists, put `syft` 1.57.2 on `PATH`. |
+| `no Syft 1.57.2 download is pinned for <os>/<arch>; put syft 1.57.2 on PATH` | Syft is pinned for Linux and macOS on x64 and arm64, and Windows on x64. Install it yourself on other runners. |
+| `could not download https://github.com/anchore/syft/…` | The runner cannot reach GitHub's release downloads. Allow `github.com` and `release-assets.githubusercontent.com`, or put `syft` 1.57.2 on `PATH`. |
+| `command failed (…): …/syft scan …` | Syft failed; its message is just above. For an image project, Syft needs to reach the Docker or Podman engine that built the image. |
+
+A project that built nothing (a Go library, say) gets no SBOM. An SBOM that lists only the project itself
+means Syft found no lockfile; see [what an SBOM lists](Inputs-and-Outputs.md#sbom).
 
 ## The dependency cache
 
@@ -176,7 +189,7 @@ shows the same without uploading.
 | `package.json sends X to … (publishConfig.registry), but npm-registry is …` | Publish that package in a step whose `npm-registry` is the one in its `package.json`. |
 | `twine check: …` | The package metadata does not pass `twine check`, often the README markup. Fix it in the project and build again. |
 | `the release already has a different X (sha256 …)` | The release already has a file of that name with other content. Release a new version, or delete the asset first. |
-| `two different files are named X` | Two artifacts have a file with the same name, and release assets are flat. Rename one in its build. |
+| `two different files are named X` | Two artifacts have a file with the same name, and release assets are flat. Rename one in its build. For an SBOM, the project was built with [`sbom`](Inputs-and-Outputs.md#sbom) on several runners: turn it on in one of them. |
 | `github-release needs a tag` | The run is not for a tag: set [`release-tag`](Inputs-and-Outputs.md#release-tag). |
 | `tag X does not exist in owner/repo: push the tag first` | Releases are made for existing tags only. |
 | `X would also be pushed from Y` | Two image tarballs have the same name and tag, typically one per runner architecture. Give each its own tag, or build a multi-platform image with `docker/build-push-action`. |

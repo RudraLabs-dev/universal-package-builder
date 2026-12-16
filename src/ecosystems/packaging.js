@@ -24,6 +24,7 @@ const docker = {
   label: 'Container image',
   os: ['linux'],
   passive: true,
+  stampsVersion: true,
   match: (names) => names.has('Dockerfile') || names.has('Containerfile'),
   detect(ctx) {
     const file = ctx.has('Dockerfile') ? 'Dockerfile' : 'Containerfile';
@@ -58,6 +59,7 @@ const helm = {
   label: 'Helm chart',
   os: ['linux', 'macos', 'windows'],
   passive: true,
+  stampsVersion: true,
   match: (names) => names.has('Chart.yaml'),
   detect(ctx) {
     const chart = ctx.read('Chart.yaml') || '';
@@ -128,6 +130,7 @@ const nfpm = {
   label: 'nFPM (deb/rpm/apk/archlinux)',
   os: ['linux', 'macos'],
   passive: true,
+  stampsVersion: true,
   match: (names) => names.has('nfpm.yaml') || names.has('nfpm.yml'),
   detect(ctx) {
     const file = ctx.has('nfpm.yaml') ? 'nfpm.yaml' : 'nfpm.yml';
