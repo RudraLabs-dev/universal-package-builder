@@ -15,7 +15,7 @@ That is the whole setup for most repositories. The packages land in `_packages/<
 with a `SHA256SUMS` file, are uploaded as a workflow artifact, and a summary table is written to the job page.
 
 This wiki is the full manual. The [README](https://github.com/RudraLabs-dev/universal-package-builder#readme)
-is the short version. Everything here describes **v1.2.0**, the release `@v1` points to.
+is the short version. Everything here describes **v1.3.0**, the release `@v1` points to.
 
 ## Find your way
 
@@ -30,7 +30,7 @@ is the short version. Everything here describes **v1.2.0**, the release `@v1` po
 | know which Node, Java, Python… version you get, and on which runner | [Toolchains and runners](Toolchains-and-Runners.md) |
 | understand the internals | [How it works](How-It-Works.md) |
 | use it safely with pull requests, secrets and releases | [Security](Security.md) |
-| choose between `@v1`, `@v1.2.0` and a commit SHA | [Versions and releases](Versions-and-Releases.md) |
+| choose between `@v1`, `@v1.3.0` and a commit SHA | [Versions and releases](Versions-and-Releases.md) |
 | fix a failing run | [Troubleshooting](Troubleshooting.md) |
 | try it on your own machine | [Running locally](Running-Locally.md) |
 | support another build tool | [Adding an ecosystem](Adding-an-Ecosystem.md) |
