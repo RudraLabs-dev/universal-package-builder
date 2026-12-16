@@ -352,7 +352,7 @@ node --test test/*.test.js
 
 The wiki is written in [`docs/wiki/`](docs/wiki/) and reviewed like code. `test/wiki.test.js` checks its
 links, anchors and coverage (every input, output and ecosystem), and
-[`.github/workflows/wiki.yml`](.github/workflows/wiki.yml) publishes it to the GitHub wiki when it changes on `main`.
+[`.github/workflows/wiki.yml`](.github/workflows/wiki.yml) publishes it to the GitHub wiki when it changes on `main` (it skips while Wikis are turned off in the repository settings).
 
 CI (`.github/workflows/ci.yml`) runs unit tests on Linux, Windows and macOS, then uses the action on itself:
 detect over `test/fixtures`, one e2e job per detected project, a Windows subset, one macOS job (unit tests

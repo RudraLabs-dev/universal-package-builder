@@ -20,7 +20,9 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'RudraLabs-dev/universal-package-builder'
+    # Skipped while Wikis are turned off in the repository settings, so main stays green.
+    # Once they are on, create the first page in the Wiki tab, then run this workflow.
+    if: github.repository == 'RudraLabs-dev/universal-package-builder' && github.event.repository.has_wiki
     runs-on: ubuntu-latest
     permissions:
       contents: write # push to the wiki repository
