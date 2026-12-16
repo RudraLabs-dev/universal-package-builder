@@ -14,7 +14,9 @@ refers to files in the [repository](https://github.com/RudraLabs-dev/universal-p
 | Detect projects and environment | `mode: detect` or `build` | `node src/main.js detect`: scans, writes the [detection outputs](Inputs-and-Outputs.md#detection-outputs) and the toolchain plan. |
 | Plan publishing | `mode: publish` | `node src/main.js publish-plan`: looks at the files in the output folder and plans the toolchains the publish clients need. |
 | Set up … (one step per toolchain) | `mode: build` or `publish`, `setup-toolchains: true`, and the plan has a value for that tool | Runs the pinned setup action. See [Toolchains](Toolchains-and-Runners.md#toolchains). |
+| Restore the dependency cache | `mode: build`, `cache: true`, and a project uses a cached package manager | `actions/cache/restore` with the folders and the key the detect step worked out. See [Caching](Toolchains-and-Runners.md#caching). |
 | Build packages | `mode: build` | `node src/main.js build`: scans again, builds, collects, writes `SHA256SUMS`, the [build outputs](Inputs-and-Outputs.md#build-outputs) and the job summary. |
+| Save the dependency cache | the exact key was not found, every project built, and the build downloaded something | `actions/cache/save`. |
 | Publish packages | `mode: publish` | `node src/main.js publish`: checks the checksums and publishes; see [The publish pipeline](#the-publish-pipeline). |
 | Upload packages | `mode: build`, `upload-artifacts: true`, the run was not cancelled, and at least one file was produced | `actions/upload-artifact` with the output folder. |
 
@@ -110,7 +112,8 @@ order of the ecosystem list within a folder. For each project:
    them. A missing tool fails the project before any command runs.
 3. **Make the plan.** The ecosystem returns its phases, the globs of files to collect, and environment
    variables. The [configuration](Configuration.md#common-keys) then replaces phases, adds `env` and replaces
-   `artifacts`.
+   `artifacts`. The [dependency cache](Toolchains-and-Runners.md#caching) adds the variables that point the
+   project's package manager at its cached folder; `env` from the configuration wins over them.
 4. **Run the phases:** `setup`, `install`, `build`, `test` (only with [`run-tests`](Inputs-and-Outputs.md#run-tests)),
    `package`.
 5. **Collect the packages:** new files in `<output-dir>/<ecosystem>/`, plus the files matched by the

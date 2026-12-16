@@ -31,7 +31,7 @@ inputs:
     description: 'Install the toolchain versions the projects ask for (.nvmrc, .python-version, go.mod, global.json, pom.xml, ...). Disable on self-hosted runners that are already provisioned.'
     default: 'true'
   cache:
-    description: 'Enable dependency caching where the setup actions support it safely (Maven/Gradle/sbt, Go).'
+    description: 'Cache downloaded dependencies between runs: npm, pnpm, Yarn, Bun, pip, uv, Cargo, NuGet, Bundler, Composer, pub and Hex (actions/cache, keyed on the lockfiles), Maven, Gradle and sbt (setup-java) and Go (setup-go). Build output is never cached.'
     default: 'true'
   output-dir:
     description: 'Where packages are collected (one sub-folder per ecosystem), relative to the workspace. Publish mode reads the packages from here.'
@@ -143,6 +143,9 @@ outputs:
   failed:
     description: 'Comma separated ids of projects that failed.'
     value: ${{ steps.build.outputs.failed }}
+  cache-hit:
+    description: '`true` when the dependency cache was restored from an exact key match, `false` when it was not (an older cache may still have been restored), empty when nothing is cached.'
+    value: ${{ steps.cache.outputs.cache-hit }}
   published:
     description: 'Publish mode: JSON array of results: [{target, file, name, version, destination, status, detail, url}].'
     value: ${{ steps.publish.outputs.published }}
@@ -209,6 +212,8 @@ runs:
     - name: Set up uv
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-uv != ''
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false # the dependency cache below covers uv
 
     - name: Set up Java ${{ steps.detect.outputs.java-version }} (${{ steps.detect.outputs.java-distribution }})
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.java-version != ''
@@ -283,7 +288,8 @@ runs:
       with:
         channel: ${{ steps.detect.outputs.flutter-channel }}
         flutter-version: ${{ steps.detect.outputs.flutter-version }}
-        cache: true
+        cache: true # the Flutter SDK
+        pub-cache: false # the dependency cache below covers pub
 
     - name: Set up Erlang/OTP ${{ steps.detect.outputs.otp-version }} + Elixir ${{ steps.detect.outputs.elixir-version }}
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.elixir-version != ''
@@ -297,6 +303,18 @@ runs:
       uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
 
     # ------------------------------------------------------------------ build
+    # The dependency cache around the build: downloads of npm, pnpm, Yarn, Bun, pip, uv, Cargo,
+    # NuGet, Bundler, Composer, pub and Hex (setup-java and setup-go cache Maven, Gradle, sbt and
+    # Go). The detect step works out the folders and the key; saved only after a build that worked.
+    - name: Restore the dependency cache
+      id: cache
+      if: inputs.mode == 'build' && steps.detect.outputs.cache-key != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.detect.outputs.cache-paths }}
+        key: ${{ steps.detect.outputs.cache-key }}
+        restore-keys: ${{ steps.detect.outputs.cache-restore-key }}
+
     - name: Build packages
       id: build
       if: inputs.mode == 'build'
@@ -317,6 +335,16 @@ runs:
         INPUT_GO_TARGETS: ${{ inputs.go-targets }}
         INPUT_DOCKER_SAVE: ${{ inputs.docker-save }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        UPB_CACHE: ${{ steps.detect.outputs.cache-plan }}
+        UPB_CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        UPB_CACHE_MATCHED_KEY: ${{ steps.cache.outputs.cache-matched-key }}
+
+    - name: Save the dependency cache
+      if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && steps.build.outputs.cache-save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.detect.outputs.cache-paths }}
+        key: ${{ steps.detect.outputs.cache-key }}
 
     # ------------------------------------------------------------------ publish
     - name: Publish packages

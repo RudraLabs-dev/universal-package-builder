@@ -8,6 +8,7 @@ const fsx = require('./util/fsx');
 const { matchFiles } = require('./util/glob');
 const { log, group } = require('./util/gha');
 const { BY_ID } = require('./ecosystems');
+const { envFor: cacheEnvFor } = require('./cache');
 
 const PHASES = ['setup', 'install', 'build', 'test', 'package'];
 const MARKER = '.package-builder-output';
@@ -131,7 +132,8 @@ async function buildProject(p, { env, inputs }) {
         throw new Error(`required tool not found on PATH: ${missing.map((g) => g.join(' or ')).join(', ')} — keep 'setup-toolchains: true' or install it on the runner`);
       }
       const plan = applyOverrides(eco.plan(p, b), p.config || {});
-      b.planEnv = plan.env;
+      // The dependency cache's folders first, so that `env` in the config file still wins.
+      b.planEnv = { ...cacheEnvFor(p, inputs.depsCache && inputs.depsCache.vars), ...plan.env };
       for (const phase of PHASES) {
         if (phase === 'test' && !inputs.runTests) continue;
         for (const raw of plan[phase] || []) {

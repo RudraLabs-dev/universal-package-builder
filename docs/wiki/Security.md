@@ -142,6 +142,15 @@ updates:
 Inside the action, every third-party action is pinned to a full commit SHA as well, with the version in a
 comment. The list is in [Toolchains](Toolchains-and-Runners.md#toolchains); `action.yml` has the SHAs.
 
+## The dependency cache
+
+With [`cache: true`](Inputs-and-Outputs.md#cache), a build restores package downloads that an earlier run of the
+repository saved, and saves its own after a build that worked. GitHub keeps caches apart by branch: a run
+restores caches of its own branch and of the default branch (a pull request also those of its base branch),
+and what a pull request saves stays with that pull request. A cache holds downloads only, never built files.
+If a release must not depend on anything an earlier run left behind, set `cache: false` in the release job,
+and every dependency is downloaded afresh.
+
 ## Provenance and checksums
 
 Every artifact contains a `SHA256SUMS` file. Feed it to `actions/attest-build-provenance` in the release job, as
@@ -157,8 +166,8 @@ build scripts are harmless: that is what review and the two-job pattern are for.
 
 ## What the action does with your files
 
-* Its own files go to the [output folder](Inputs-and-Outputs.md#output-dir), the runner's temporary folder,
-  and a `.upb-cmake` build folder in CMake projects. The build tools write where they always do
+* Its own files go to the [output folder](Inputs-and-Outputs.md#output-dir), the runner's temporary folder
+  (the dependency cache lives in `$RUNNER_TEMP/upb-cache`), and a `.upb-cmake` build folder in CMake projects. The build tools write where they always do
   (`node_modules/`, `target/`, `../*.deb`).
 * It empties the output folder only when the folder holds the marker file of an earlier run, so it never
   deletes files it did not create. The output folder may not be the workspace itself.

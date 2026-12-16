@@ -77,6 +77,41 @@ jobs:
           echo "$FILES"
           test "${COUNT:-0}" -gt 0 || { echo "::error::no package produced"; exit 1; }
 
+  # The dependency cache end to end: the e2e jobs saved their caches, so building the same
+  # project again must restore one from its exact key, made in another job.
+  cache:
+    name: e2e dependency cache
+    needs: e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        uses: ./
+        with:
+          path: test/fixtures
+          project: python:python-lib, node:pnpm-monorepo
+          upload-artifacts: false
+      - id: again
+        uses: ./
+        with:
+          path: test/fixtures
+          project: python:python-lib
+          upload-artifacts: false
+      - name: Assert the caches were restored
+        shell: bash
+        env:
+          FIRST: ${{ steps.build.outputs.cache-hit }}
+          SECOND: ${{ steps.again.outputs.cache-hit }}
+        run: |
+          # pip and pnpm in one cache: restored or not, the restore step ran
+          case "$FIRST" in true|false) ;; *) echo "::error::the cache was not looked up (cache-hit '$FIRST')"; exit 1 ;; esac
+          # the e2e job for python:python-lib saved this exact key
+          test "$SECOND" = "true" || { echo "::error::expected an exact hit for python:python-lib, got '$SECOND'"; exit 1; }
+          test -n "$(ls -A "$RUNNER_TEMP/upb-cache/pip")" || { echo "::error::the pip cache folder is empty"; exit 1; }
+          ls "$RUNNER_TEMP/upb-cache"
+
   # Publish mode end to end: the e2e packages go to throwaway registries on this runner
   # through the real clients (npm, twine, dotnet, gem, docker, helm), twice, and come back
   # out unchanged. Nothing leaves the runner. Pull requests only rehearse, because the

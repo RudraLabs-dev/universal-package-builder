@@ -228,7 +228,7 @@ To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 | `max-depth` | `3` | Scan depth below `path` |
 | `run-tests` | `false` | Run each ecosystem's tests before packaging |
 | `setup-toolchains` | `true` | Install the toolchains the projects ask for |
-| `cache` | `true` | Maven/Gradle/sbt and Go dependency caches |
+| `cache` | `true` | Keep downloaded dependencies between runs (npm, pnpm, Yarn, Bun, pip, uv, Cargo, NuGet, Bundler, Composer, pub, Hex, Maven/Gradle/sbt, Go) |
 | `output-dir` | `_packages` | Where packages are collected |
 | `upload-artifacts` | `true` | Upload `output-dir` as a workflow artifact |
 | `artifact-name` | `packages-<os>-<arch>[-<id>]` | Artifact name |
@@ -267,6 +267,7 @@ Publish mode:
 | `count`, `output-dir`, `artifact-name` | Build summary |
 | `docker-images` | Image references built locally |
 | `failed` | Ids of failed projects |
+| `cache-hit` | `true` when the dependency cache was restored from its exact key |
 | `published` | Publish mode: `[{target, file, name, version, destination, status, detail, url}]` |
 | `release-url` | Publish mode: the GitHub Release |
 
@@ -320,12 +321,13 @@ node src/main.js publish --output-dir /tmp/pkgs --publish-to npm,pypi --dry-run
 * **Supply chain.** Every third-party action is pinned to a full commit SHA; packages get a `SHA256SUMS` file ready for `attest-build-provenance`.
 * **Safe output handling.** The output directory is only wiped if this action created it; artifacts from different projects never overwrite each other.
 * **Publishing is a separate mode.** A build never publishes; `mode: publish` does, in a job of its own, with each registry's official client.
+* **Dependency cache, not build cache.** Downloads are cached per job, keyed on the lockfiles, and saved only after a build that worked; every package is still built from the checkout.
 * **Deliberately not done:** crates.io, Maven Central, Packagist, Hex and pub.dev, whose tools publish from the source tree or sign in their own way; multi-platform image manifests; package signing and PyPI attestations (use `attest-build-provenance` for provenance).
 
 ### Known limitations
 
 * iOS / signed macOS and Android release builds need signing material and are out of scope.
-* Caching is only enabled where it is safe without extra configuration (JVM, Go). For Node/Python, add your own `actions/cache` if builds are slow.
+* The cache holds downloads only. Build output (Rust's `target/`, Gradle's build cache, Docker layers) is built again on every run.
 * With `mode: build` in a single job, the toolchain for each language is set up once, so a monorepo whose projects need *different* versions of the same toolchain should use the matrix pattern.
 
 ## Extending

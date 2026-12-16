@@ -55,6 +55,7 @@ To see what would be built without building anything, run the action with `mode:
 | `could not create a build venv (…); falling back to python` | The Python build tools are installed into the system Python instead. |
 | `output-dir … already exists and was not created by this action; existing files are kept` | The folder was there before; nothing in it is deleted. |
 | `<eco>: detection failed in <folder>: …` | A manifest could not be read; the scan went on without it. |
+| `Could not prune the uv cache (…); it is saved as it is` | `uv cache prune --ci` failed before the [dependency cache](Toolchains-and-Runners.md#caching) was saved. The build is not affected. |
 
 Projects can also end as **skipped**, with the reason in the summary: `skip` in the configuration, a Ruby
 application without a gemspec, a Poetry project with `package-mode = false`, or an ecosystem that does not run
@@ -103,6 +104,22 @@ updated lockfile.
 A lockfile counts only when it sits next to the `package.json` that is built (for a workspace, the root's). A
 lockfile further up, from another project, still decides the package manager, but the install then runs
 without the frozen flag (`npm install` instead of `npm ci`).
+
+## The dependency cache
+
+The `Dependency cache:` line at the top of the build step, and the summary row of the same name, say what
+happened:
+
+| Line | Meaning |
+|---|---|
+| `npm, pip: restored` | The exact key was found; nothing is saved after the build. |
+| `npm, pip: restored from an older cache; saved again after the build` | A lockfile changed. The newest cache of the same tools on the same system was restored, and a new one is saved. |
+| `npm, pip: no cache yet; what the build downloads is saved` | The first run, or caches were deleted or expired (GitHub drops caches not used for 7 days). |
+| `the build downloaded nothing, so there is nothing to save` | The folders stayed empty, for example because the project has no dependencies. |
+
+When a build fails only with the cache, rule it out with `cache: false`, then delete the caches whose keys start
+with `upb-` under **Actions → Caches** (or with `gh cache delete`). Nothing is saved after a failed build, so a
+broken download is not kept.
 
 ## Packages are missing
 

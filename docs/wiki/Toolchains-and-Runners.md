@@ -173,14 +173,46 @@ your projects' Node.js: a project that asks for Node.js 16 still gets it, in the
 
 ## Caching
 
-With [`cache: true`](Inputs-and-Outputs.md#cache) (the default), the action turns on the caches that are safe
-without configuration:
+With [`cache: true`](Inputs-and-Outputs.md#cache) (the default), the dependencies that builds download are
+kept between runs. Build output is not: every package is built again from the checkout.
 
-| Cache | Key | When |
-|---|---|---|
-| `actions/setup-java` | the build tool of the first Maven, Gradle or sbt project (`maven`, `gradle` or `sbt`) | Java is being set up |
-| `actions/setup-go` | the `go.sum` files of the Go projects | a Go project has a `go.sum` |
+| Tool | Folder | Pointed there with | Key files |
+|---|---|---|---|
+| npm | `$RUNNER_TEMP/upb-cache/npm` | `npm_config_cache` | `package.json`, `package-lock.json`, `npm-shrinkwrap.json` |
+| pnpm | `$RUNNER_TEMP/upb-cache/pnpm` | `npm_config_store_dir` and `pnpm_config_store_dir` | `package.json`, `pnpm-lock.yaml` |
+| Yarn 1 | `$RUNNER_TEMP/upb-cache/yarn` | `YARN_CACHE_FOLDER` | `package.json`, `yarn.lock` |
+| Yarn 2+ | `$RUNNER_TEMP/upb-cache/yarn-berry` | `YARN_GLOBAL_FOLDER` | `package.json`, `yarn.lock` |
+| Bun | `$RUNNER_TEMP/upb-cache/bun` | `BUN_INSTALL_CACHE_DIR` | `package.json`, `bun.lock`, `bun.lockb` |
+| pip (also Poetry, PDM and Hatch projects, which build with `python -m build`) | `$RUNNER_TEMP/upb-cache/pip` | `PIP_CACHE_DIR` | `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements*.txt`, `poetry.lock`, `pdm.lock` |
+| uv | `$RUNNER_TEMP/upb-cache/uv` | `UV_CACHE_DIR` | `pyproject.toml`, `uv.lock` |
+| Cargo | `registry/index`, `registry/cache` and `git/db` in `CARGO_HOME` (`~/.cargo`) | nothing: cached where Cargo keeps them | `Cargo.toml`, `Cargo.lock` |
+| NuGet | `$RUNNER_TEMP/upb-cache/nuget` | `NUGET_PACKAGES` | project and solution files, `packages.lock.json`, `Directory.Packages.props`, `Directory.Build.props`, `global.json` |
+| Bundler | `$RUNNER_TEMP/upb-cache/bundler` | `BUNDLE_PATH` | `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec` |
+| Composer | `$RUNNER_TEMP/upb-cache/composer` | `COMPOSER_CACHE_DIR` | `composer.json`, `composer.lock` |
+| pub (Dart and Flutter) | `$RUNNER_TEMP/upb-cache/pub` | `PUB_CACHE` | `pubspec.yaml`, `pubspec.lock` |
+| Hex | `packages` in Hex's home (`HEX_HOME`, else `~/.hex`) | nothing: cached where Hex keeps them | `mix.exs`, `mix.lock` |
+| Maven, Gradle, sbt | `actions/setup-java`'s | its `cache` input, for the first Maven, Gradle or sbt project, when Java is being set up | setup-java's |
+| Go | `actions/setup-go`'s | its `cache` input, when a Go project has a `go.sum` | the `go.sum` files |
 
-Everything else is left alone on purpose: `setup-node` runs with `package-manager-cache: false`, and
-`setup-gradle` with `cache-disabled: true`, because their caches would follow rules you did not choose. Add
-[your own cache](Workflow-Recipes.md#cache-npm-and-pip-downloads) where builds are slow.
+How the first thirteen work:
+
+* **One cache per job**, for the tools of the projects that job builds. Its key is
+  `upb-1-<os>-<arch>-<release>-<tools>-<hash>`. `<release>` is the system, such as `ubuntu24.04`, `darwin24`
+  or `win26100`, because wheels pip builds and gems Bundler compiles depend on the system's libraries. The
+  hash covers each project's id and the key files in its folder; lockfiles are also looked for in the folders
+  above it, up to the workspace, such as the `pnpm-lock.yaml` at the root of a workspace. In the matrix
+  pattern every job has a key of its own.
+* **Restore**, before the build: `actions/cache/restore` looks for the exact key, then for the newest cache of
+  the same tools on the same system.
+* **Save**, after the build: when every project built, the exact key was not found, and the build downloaded
+  something. uv's cache is pruned first with `uv cache prune --ci`, which keeps the wheels uv built from
+  source and drops the ones it can download again.
+* **The variables are set for the build commands only**, and each project gets those of its own tools. A
+  folder you already set for a tool, with `env:` on the job, is the one cached. `env` in the
+  [configuration file](Configuration.md) still wins over the cache's variables.
+* **One cache per download**: `setup-node` runs with `package-manager-cache: false`, `setup-uv` with
+  `enable-cache: false`, `flutter-action` with `pub-cache: false` (its Flutter SDK cache stays on) and
+  `setup-gradle` with `cache-disabled: true`.
+* **Not cached**: Yarn 2 and 3 projects that keep their packages in `.yarn/cache` (Yarn 4 uses the global
+  folder unless `enableGlobalCache` is off), Swift packages, and the `deps/` and `_build/` folders of Elixir
+  projects.

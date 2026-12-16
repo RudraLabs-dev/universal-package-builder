@@ -12,7 +12,7 @@ for pinning them to commit SHAs. Ready-to-copy, SHA-pinned versions of the first
 * [Go binaries for several platforms](#go-binaries-for-several-platforms)
 * [Push container images to GitHub Container Registry](#push-container-images-to-github-container-registry)
 * [Self-hosted runners](#self-hosted-runners)
-* [Cache npm and pip downloads](#cache-npm-and-pip-downloads)
+* [Use your own cache](#use-your-own-cache)
 * [Pull requests from forks](#pull-requests-from-forks)
 * [Run only when relevant files change](#run-only-when-relevant-files-change)
 
@@ -354,24 +354,35 @@ The action itself needs Node.js 18 or newer on `PATH`. Without it, it installs N
 In the matrix pattern, `"runs-on"` in the [config file](Configuration.md) can send a project to a
 self-hosted label, for example `"runs-on": "gpu-builder"`. It takes one label.
 
-## Cache npm and pip downloads
+## Use your own cache
 
-The action caches Maven, Gradle, sbt and Go dependencies itself (input `cache`). For other ecosystems, add
-`actions/cache` before the action:
+The action caches the downloads of every package manager it runs; see [Caching](Toolchains-and-Runners.md#caching).
+To choose the folder, set the tool's variable for the action, and it caches that folder instead of its own:
+
+```yaml
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        env:
+          PIP_CACHE_DIR: ${{ runner.temp }}/pip
+```
+
+To manage the cache yourself, turn the action's off and add `actions/cache` before it:
 
 ```yaml
       - uses: actions/cache@v6
         with:
-          path: |
-            ~/.npm
-            ~/.cache/pip
-          key: deps-${{ runner.os }}-${{ hashFiles('**/package-lock.json', '**/pyproject.toml') }}
-          restore-keys: deps-${{ runner.os }}-
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          cache: false
 ```
 
-Use the cache folder of your package manager: `~/.local/share/pnpm/store` for pnpm, `~/.cache/yarn` for
-Yarn classic, `~/.yarn/berry/cache` for Yarn Berry, `~/.bun/install/cache` for Bun, `~/.cargo/registry` for Cargo.
+With `cache: false` the package managers use their usual folders: `~/.npm` for npm, `~/.cache/pip` for pip
+on Linux, `~/.local/share/pnpm/store` for pnpm, `~/.cache/yarn` for Yarn 1, `~/.yarn/berry/cache` for
+Yarn 2+, `~/.bun/install/cache` for Bun, `~/.cache/uv` for uv, `~/.nuget/packages` for NuGet. Build output,
+such as Rust's `target/`, is never cached by the action; cache it the same way if a stale build is a risk you
+accept.
 
 ## Pull requests from forks
 

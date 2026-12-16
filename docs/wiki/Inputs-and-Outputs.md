@@ -15,7 +15,7 @@ Every input is a string, as in all GitHub Actions. Lists take commas or new line
 | [`max-depth`](#max-depth) | `3` | detect, build | how deep to scan |
 | [`run-tests`](#run-tests) | `false` | build | run each project's tests |
 | [`setup-toolchains`](#setup-toolchains) | `true` | build, publish | install the toolchains the projects (or the publish clients) need |
-| [`cache`](#cache) | `true` | build | Maven, Gradle, sbt and Go dependency caches |
+| [`cache`](#cache) | `true` | build | Keep downloaded dependencies between runs |
 | [`output-dir`](#output-dir) | `_packages` | all | where packages are collected, and read from to publish |
 | [`upload-artifacts`](#upload-artifacts) | `true` | build | upload the packages as a workflow artifact |
 | [`artifact-name`](#artifact-name) | `packages-<os>-<arch>[-<id>]` | build | artifact name |
@@ -125,13 +125,17 @@ provisioned self-hosted runner. A missing tool then fails its project with
 
 ### cache
 
-`true` (default) turns on the dependency caches that are safe without extra configuration:
+`true` (default) keeps the dependencies that builds download between runs:
 
-* `actions/setup-java` caching for the first Maven, Gradle or sbt project, when Java is being set up;
-* `actions/setup-go` caching, keyed on the `go.sum` files of the Go projects.
+* npm, pnpm, Yarn, Bun, pip, uv, Cargo, NuGet, Bundler, Composer, pub and Hex with `actions/cache`, under a
+  key made from the manifests and lockfiles of the projects being built. It is saved after a build that
+  worked. [Caching](Toolchains-and-Runners.md#caching) lists the folders and the key.
+* Maven, Gradle and sbt with `actions/setup-java`, for the first JVM project, when Java is being set up.
+* Go with `actions/setup-go`, keyed on the `go.sum` files of the Go projects.
 
-Node.js and Python dependencies are not cached by the action. See
-[Cache npm and pip downloads](Workflow-Recipes.md#cache-npm-and-pip-downloads).
+Only downloads are cached. Every package is still built from the checkout: the cache saves time, not results.
+The [`cache-hit`](#build-outputs) output says whether the exact key was found. `false` turns all of it off; see
+[Use your own cache](Workflow-Recipes.md#use-your-own-cache).
 
 ### output-dir
 
@@ -354,6 +358,7 @@ Set in `build` mode.
 | `artifact-name` | `packages-linux-x64` | Name of the uploaded artifact. Set even when nothing was uploaded. |
 | `docker-images` | `acme:1.2.3` | Images built locally, one reference per line. |
 | `failed` | `node:web,go:.` | Ids of the projects that failed, comma separated. Empty when all succeeded. |
+| `cache-hit` | `true` | `true` when the [dependency cache](Toolchains-and-Runners.md#caching) was restored from its exact key, `false` when it was not (an older cache may still have been restored), empty when nothing is cached. |
 
 ### Publish outputs
 
