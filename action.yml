@@ -144,7 +144,7 @@ outputs:
     description: 'Comma separated ids of projects that failed.'
     value: ${{ steps.build.outputs.failed }}
   cache-hit:
-    description: '`true` when the dependency cache was restored from an exact key match, `false` when it was not (an older cache may still have been restored), empty when nothing is cached.'
+    description: '`true` when the dependency cache was restored from its exact key, `false` when an older cache was restored instead, empty when no cache was found or nothing is cached.'
     value: ${{ steps.cache.outputs.cache-hit }}
   published:
     description: 'Publish mode: JSON array of results: [{target, file, name, version, destination, status, detail, url}].'

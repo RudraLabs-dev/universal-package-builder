@@ -358,7 +358,7 @@ Set in `build` mode.
 | `artifact-name` | `packages-linux-x64` | Name of the uploaded artifact. Set even when nothing was uploaded. |
 | `docker-images` | `acme:1.2.3` | Images built locally, one reference per line. |
 | `failed` | `node:web,go:.` | Ids of the projects that failed, comma separated. Empty when all succeeded. |
-| `cache-hit` | `true` | `true` when the [dependency cache](Toolchains-and-Runners.md#caching) was restored from its exact key, `false` when it was not (an older cache may still have been restored), empty when nothing is cached. |
+| `cache-hit` | `true` | `true` when the [dependency cache](Toolchains-and-Runners.md#caching) was restored from its exact key, `false` when an older cache was restored instead, empty when no cache was found or nothing is cached. |
 
 ### Publish outputs
 
