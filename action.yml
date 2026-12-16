@@ -1,5 +1,5 @@
 name: 'Universal Package Builder'
-description: 'Detects every project in a repo, sets up its toolchains and builds its packages: npm, wheel, jar, nupkg, gem, deb and more.'
+description: 'Detects every project in a repo, sets up toolchains, builds its packages (npm, wheel, jar, gem, deb...) and publishes them.'
 author: 'Rudra Labs'
 branding:
   icon: 'package'
@@ -7,7 +7,7 @@ branding:
 
 inputs:
   mode:
-    description: "'build' (detect + set up toolchains + build + upload) or 'detect' (scan only and emit a build matrix)."
+    description: "'build' (detect + set up toolchains + build + upload), 'detect' (scan only and emit a build matrix) or 'publish' (publish the packages in output-dir)."
     default: 'build'
   path:
     description: 'Directory to scan, relative to the workspace.'
@@ -34,7 +34,7 @@ inputs:
     description: 'Enable dependency caching where the setup actions support it safely (Maven/Gradle/sbt, Go).'
     default: 'true'
   output-dir:
-    description: 'Where packages are collected (one sub-folder per ecosystem), relative to the workspace.'
+    description: 'Where packages are collected (one sub-folder per ecosystem), relative to the workspace. Publish mode reads the packages from here.'
     default: '_packages'
   upload-artifacts:
     description: 'Upload the collected packages as a workflow artifact.'
@@ -46,7 +46,7 @@ inputs:
     description: 'Artifact retention in days (empty = repository default).'
     default: ''
   fail-fast:
-    description: 'Stop at the first failing project. Set to false to build everything and report all failures.'
+    description: 'Stop at the first failing project (publish mode: the first failed upload). Set to false to go on and report all failures.'
     default: 'true'
   version:
     description: 'Version stamped into packages that support it (Docker tag, Helm, nFPM, .NET, Go -X main.version). Default: the git tag (v1.2.3 -> 1.2.3) on tag builds.'
@@ -59,6 +59,51 @@ inputs:
     default: 'false'
   config:
     description: 'Path to a JSON config file with per-project overrides. Default: <path>/.github/package-builder.json if present.'
+    default: ''
+  publish-to:
+    description: 'Publish mode: where to publish (comma separated): npm, pypi, nuget, rubygems, images, helm, github-release.'
+    default: ''
+  dry-run:
+    description: 'Publish mode: check the packages and credentials and show what would be published, without uploading anything.'
+    default: 'false'
+  skip-existing:
+    description: 'Publish mode: skip a version (or release asset) that is already published instead of failing.'
+    default: 'true'
+  github-token:
+    description: "Publish mode: token for GitHub Releases, ghcr.io and GitHub Packages. Default: the job's GITHUB_TOKEN."
+    default: ''
+  npm-registry:
+    description: 'Publish mode: npm registry to publish to.'
+    default: 'https://registry.npmjs.org/'
+  npm-tag:
+    description: 'Publish mode: npm dist-tag. Default: latest, or next for a prerelease version.'
+    default: ''
+  npm-stage:
+    description: 'Publish mode: use `npm stage publish`, so a maintainer approves each version on npmjs.com before it goes live.'
+    default: 'false'
+  pypi-url:
+    description: 'Publish mode: upload URL of the Python package index (TestPyPI: https://test.pypi.org/legacy/).'
+    default: 'https://upload.pypi.org/legacy/'
+  nuget-source:
+    description: 'Publish mode: NuGet feed to push to.'
+    default: 'https://api.nuget.org/v3/index.json'
+  nuget-user:
+    description: 'Publish mode: nuget.org user name for trusted publishing (the user who created the policy).'
+    default: ''
+  rubygems-host:
+    description: 'Publish mode: gem server to push to.'
+    default: 'https://rubygems.org'
+  image-prefix:
+    description: 'Publish mode: registry and namespace for container images. Default: ghcr.io/<owner>.'
+    default: ''
+  image-tags:
+    description: "Publish mode: extra tags for every pushed image (comma separated), e.g. 'latest'."
+    default: ''
+  chart-prefix:
+    description: 'Publish mode: OCI registry and namespace for Helm charts. Default: ghcr.io/<owner>/charts.'
+    default: ''
+  release-tag:
+    description: 'Publish mode: tag of the GitHub Release to upload to. Default: the pushed tag.'
     default: ''
 
 outputs:
@@ -98,6 +143,12 @@ outputs:
   failed:
     description: 'Comma separated ids of projects that failed.'
     value: ${{ steps.build.outputs.failed }}
+  published:
+    description: 'Publish mode: JSON array of results: [{target, file, name, version, destination, status, detail, url}].'
+    value: ${{ steps.publish.outputs.published }}
+  release-url:
+    description: 'Publish mode: URL of the GitHub Release.'
+    value: ${{ steps.publish.outputs.release-url }}
 
 runs:
   using: 'composite'
@@ -121,12 +172,16 @@ runs:
         package-manager-cache: false
 
     # ------------------------------------------------------------------ detect
-    - name: Detect projects and environment
+    - name: ${{ inputs.mode == 'publish' && 'Plan publishing' || 'Detect projects and environment' }}
       id: detect
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/src/main.js" detect
+      run: node "$GITHUB_ACTION_PATH/src/main.js" "$UPB_STAGE"
       env:
+        UPB_STAGE: ${{ inputs.mode == 'publish' && 'publish-plan' || 'detect' }}
         UPB_SKIP_SUMMARY: ${{ inputs.mode == 'build' && '1' || '' }}
+        INPUT_PUBLISH_TO: ${{ inputs.publish-to }}
+        INPUT_NPM_REGISTRY: ${{ inputs.npm-registry }}
+        INPUT_NPM_STAGE: ${{ inputs.npm-stage }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_PROJECT: ${{ inputs.project }}
         INPUT_ECOSYSTEMS: ${{ inputs.ecosystems }}
@@ -139,24 +194,24 @@ runs:
 
     # ------------------------------------------------------------------ toolchains
     - name: Set up Node.js ${{ steps.detect.outputs.node-version }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.node-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.node-version != ''
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ steps.detect.outputs.node-version }}
         package-manager-cache: false
 
     - name: Set up Python ${{ steps.detect.outputs.python-version }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.python-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.python-version != ''
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ steps.detect.outputs.python-version }}
 
     - name: Set up uv
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-uv != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-uv != ''
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
     - name: Set up Java ${{ steps.detect.outputs.java-version }} (${{ steps.detect.outputs.java-distribution }})
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.java-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.java-version != ''
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         distribution: ${{ steps.detect.outputs.java-distribution }}
@@ -164,18 +219,18 @@ runs:
         cache: ${{ steps.detect.outputs.java-cache }}
 
     - name: Set up Gradle (project has no wrapper)
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-gradle != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-gradle != ''
       uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         gradle-version: current
         cache-disabled: true
 
     - name: Set up sbt
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-sbt != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-sbt != ''
       uses: sbt/setup-sbt@95665340d6dfc3a033181b5434050fc8f64a0fa3 # v1.6.0
 
     - name: Set up Go ${{ steps.detect.outputs.go-version }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.go-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.go-version != ''
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: ${{ steps.detect.outputs.go-version }}
@@ -183,7 +238,7 @@ runs:
         cache-dependency-path: ${{ steps.detect.outputs.go-cache-dependency-path }}
 
     - name: Set up Rust ${{ steps.detect.outputs.rust-toolchain }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.rust-toolchain != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.rust-toolchain != ''
       shell: bash
       env:
         RUST_TOOLCHAIN: ${{ steps.detect.outputs.rust-toolchain }}
@@ -197,19 +252,19 @@ runs:
         rustup default "$RUST_TOOLCHAIN"
 
     - name: Set up .NET SDK
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dotnet-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dotnet-version != ''
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ steps.detect.outputs.dotnet-version }}
 
     - name: Set up Ruby ${{ steps.detect.outputs.ruby-version }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.ruby-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.ruby-version != ''
       uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
         ruby-version: ${{ steps.detect.outputs.ruby-version }}
 
     - name: Set up PHP ${{ steps.detect.outputs.php-version }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.php-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.php-version != ''
       uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
       with:
         php-version: ${{ steps.detect.outputs.php-version }}
@@ -217,13 +272,13 @@ runs:
         coverage: none
 
     - name: Set up Dart ${{ steps.detect.outputs.dart-sdk }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dart-sdk != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dart-sdk != ''
       uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
       with:
         sdk: ${{ steps.detect.outputs.dart-sdk }}
 
     - name: Set up Flutter
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-flutter != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-flutter != ''
       uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
       with:
         channel: ${{ steps.detect.outputs.flutter-channel }}
@@ -231,14 +286,14 @@ runs:
         cache: true
 
     - name: Set up Erlang/OTP ${{ steps.detect.outputs.otp-version }} + Elixir ${{ steps.detect.outputs.elixir-version }}
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.elixir-version != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.elixir-version != ''
       uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
       with:
         otp-version: ${{ steps.detect.outputs.otp-version }}
         elixir-version: ${{ steps.detect.outputs.elixir-version }}
 
     - name: Set up Helm
-      if: inputs.mode == 'build' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-helm != ''
+      if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-helm != ''
       uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
 
     # ------------------------------------------------------------------ build
@@ -262,6 +317,31 @@ runs:
         INPUT_GO_TARGETS: ${{ inputs.go-targets }}
         INPUT_DOCKER_SAVE: ${{ inputs.docker-save }}
         INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+
+    # ------------------------------------------------------------------ publish
+    - name: Publish packages
+      id: publish
+      if: inputs.mode == 'publish'
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/src/main.js" publish
+      env:
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_FAIL_FAST: ${{ inputs.fail-fast }}
+        INPUT_PUBLISH_TO: ${{ inputs.publish-to }}
+        INPUT_DRY_RUN: ${{ inputs.dry-run }}
+        INPUT_SKIP_EXISTING: ${{ inputs.skip-existing }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token || github.token }}
+        INPUT_NPM_REGISTRY: ${{ inputs.npm-registry }}
+        INPUT_NPM_TAG: ${{ inputs.npm-tag }}
+        INPUT_NPM_STAGE: ${{ inputs.npm-stage }}
+        INPUT_PYPI_URL: ${{ inputs.pypi-url }}
+        INPUT_NUGET_SOURCE: ${{ inputs.nuget-source }}
+        INPUT_NUGET_USER: ${{ inputs.nuget-user }}
+        INPUT_RUBYGEMS_HOST: ${{ inputs.rubygems-host }}
+        INPUT_IMAGE_PREFIX: ${{ inputs.image-prefix }}
+        INPUT_IMAGE_TAGS: ${{ inputs.image-tags }}
+        INPUT_CHART_PREFIX: ${{ inputs.chart-prefix }}
+        INPUT_RELEASE_TAG: ${{ inputs.release-tag }}
 
     # ------------------------------------------------------------------ upload
     - name: Upload packages

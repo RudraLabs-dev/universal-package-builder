@@ -14,7 +14,7 @@ reproduce a failing build, or to work on the action itself.
 
 ```bash
 git clone https://github.com/RudraLabs-dev/universal-package-builder
-git -C universal-package-builder checkout v1.1.0     # optional: the release you use in workflows
+git -C universal-package-builder checkout v1.2.0     # optional: the release you use in workflows
 ```
 
 Optionally, `npm link` inside the clone gives you an `upb` command instead of `node …/src/main.js`.
@@ -54,6 +54,22 @@ node ../universal-package-builder/src/main.js build --run-tests
 The packages land in `_packages/` of the current folder, with `SHA256SUMS`, exactly as in a workflow. A build
 always runs from the start: the output folder of an earlier run is emptied first.
 
+## Publish
+
+[Publish mode](Publishing.md) runs locally too: to rehearse a release with your own credentials, or to try one
+against a local registry such as Verdaccio.
+
+```bash
+node ../universal-package-builder/src/main.js publish --publish-to npm,pypi --dry-run
+NODE_AUTH_TOKEN=… node ../universal-package-builder/src/main.js publish --publish-to npm --npm-registry http://localhost:4873/
+```
+
+It reads `_packages/` of the current folder (or `--output-dir`), checks its `SHA256SUMS`, and takes credentials
+from the same [environment variables](Publishing.md#credentials) as in a workflow. Trusted publishing needs a
+workflow run. For `github-release`, set `GITHUB_REPOSITORY=owner/repo` and pass the token as
+`INPUT_GITHUB_TOKEN` rather than as a flag, which other users of the machine could see in the process list.
+`twine` is installed into `upb-twine-<version>` in the system's temporary folder and reused.
+
 ## Options
 
 Every [input](Inputs-and-Outputs.md#inputs) can be given as a flag with the same name:
@@ -64,7 +80,7 @@ Every [input](Inputs-and-Outputs.md#inputs) can be given as a flag with the same
 | `--name=value` | `--project=node:apps/web` | `project` to `node:apps/web` |
 | `--name` | `--run-tests` | `run-tests` to `true` |
 
-The first word that is not a flag is the mode, `detect` or `build`; without one, the mode is `build`.
+The first word that is not a flag is the mode, `detect`, `build` or `publish`; without one, the mode is `build`.
 Lists are comma-separated, as in a workflow: `--ecosystems node,python`, `--go-targets linux/amd64,darwin/arm64`.
 Use the `=` form for a value that starts with `--`.
 

@@ -4,6 +4,7 @@
 
 * [Getting started](Getting-Started.md)
 * [Workflow recipes](Workflow-Recipes.md)
+* [Publishing](Publishing.md)
 * [Inputs and outputs](Inputs-and-Outputs.md)
 * [Configuration](Configuration.md)
 

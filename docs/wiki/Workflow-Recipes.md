@@ -1,12 +1,13 @@
 # Workflow recipes
 
 Complete workflows to copy. They use readable tags (`@v7`, `@v1`); see [Security](Security.md#pin-what-you-run)
-for pinning them to commit SHAs. Ready-to-copy, SHA-pinned versions of the first three live in
+for pinning them to commit SHAs. Ready-to-copy, SHA-pinned versions of the first four live in
 [`examples/`](https://github.com/RudraLabs-dev/universal-package-builder/tree/main/examples).
 
 * [One job for the whole repository](#one-job-for-the-whole-repository)
 * [Monorepo: detect once, fan out](#monorepo-detect-once-fan-out)
 * [Release on a tag with provenance](#release-on-a-tag-with-provenance)
+* [Publish to npm, PyPI and other registries](#publish-to-npm-pypi-and-other-registries)
 * [The same project on Linux, Windows and macOS](#the-same-project-on-linux-windows-and-macos)
 * [Go binaries for several platforms](#go-binaries-for-several-platforms)
 * [Push container images to GitHub Container Registry](#push-container-images-to-github-container-registry)
@@ -139,7 +140,7 @@ own `SHA256SUMS`, so write a combined one:
 ## Release on a tag with provenance
 
 On a `v1.2.3` tag, build everything with `1.2.3` as the version, attest SLSA build provenance for every
-package, and attach the packages to a GitHub release.
+package, and attach the packages to a GitHub release with [publish mode](Publishing.md#github-releases).
 
 The work is split in two jobs on purpose. The **build** job runs your build scripts and your dependencies'
 install scripts, so it gets no write permission and no secrets. The **release** job never runs your code: it
@@ -187,15 +188,15 @@ jobs:
       - uses: actions/attest-build-provenance@v4
         with:
           subject-checksums: packages/SHA256SUMS
-      - name: Publish the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
-          find packages -type f ! -name '.*' -print0 | xargs -0 gh release upload "$TAG" --clobber
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          mode: publish
+          output-dir: packages
+          publish-to: github-release
 ```
+
+The release is created as a draft with generated notes, filled, then published, with a `SHA256SUMS` asset.
+If an upload fails it stays a draft, and re-running the job finishes it.
 
 What the version does: on a tag build, the tag without its leading `v` becomes the [`version`](Inputs-and-Outputs.md#version).
 It is stamped into Docker image tags, Helm charts, nFPM packages, NuGet packages and Go binaries
@@ -211,6 +212,36 @@ gh attestation verify web-app-2.4.0.tgz --repo OWNER/REPO
 Release assets are named after the file, without the ecosystem folder. If two ecosystems produce files with
 the same name (a Go and a Rust binary both called `cli`, say), rename one in its build or
 [artifacts](Configuration.md#common-keys) configuration.
+
+## Publish to npm, PyPI and other registries
+
+The same two jobs, with registries next to the release. With [trusted publishing](Publishing.md#trusted-publishing)
+set up on each registry, no token is stored anywhere:
+
+```yaml
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write        # the GitHub release
+      id-token: write        # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: _packages
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          mode: publish
+          publish-to: npm, pypi, github-release
+```
+
+For a registry without trusted publishing, pass a token from a secret in the step's `env:` (`NUGET_API_KEY`,
+`GEM_HOST_API_KEY`, …). Versions that are already published are skipped, so the job can be re-run. Everything
+about targets, credentials and dist-tags is on the [Publishing](Publishing.md) page; a complete workflow with
+images and provenance is
+[`examples/publish.yml`](https://github.com/RudraLabs-dev/universal-package-builder/blob/main/examples/publish.yml).
 
 ## The same project on Linux, Windows and macOS
 
@@ -253,7 +284,8 @@ is set, plain `go build` is used even for projects with a GoReleaser configurati
 
 ## Push container images to GitHub Container Registry
 
-Build and test without any credentials; push from a job that only loads the saved images.
+Build and test without any credentials; push from a job that only loads the saved images, with
+[publish mode](Publishing.md#images).
 
 ```yaml
 jobs:
@@ -280,21 +312,17 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.artifact }}
-          path: packages
-      - name: Push to ghcr.io
-        env:
-          TOKEN: ${{ github.token }}
-          ACTOR: ${{ github.actor }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          owner=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
-          for tar in packages/docker/*.tar; do
-            ref=$(docker load -i "$tar" | sed -n 's/^Loaded image: //p')
-            docker tag "$ref" "ghcr.io/$owner/$ref"
-            docker push "ghcr.io/$owner/$ref"
-          done
+          path: _packages
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          mode: publish
+          publish-to: images
+          image-tags: latest        # besides the tag the image was built with
 ```
+
+The images go to `ghcr.io/<owner>/<image>`, signed in with the job's `GITHUB_TOKEN`. For Docker Hub or
+another registry, set [`image-prefix`](Inputs-and-Outputs.md#image-prefix) and pass `REGISTRY_USERNAME` and
+`REGISTRY_PASSWORD` in the step's `env:`.
 
 Images are named after the repository (plus the folder for a `Dockerfile` that is not at the root) and
 tagged with the version, or the short commit SHA on branch builds. See [docker](Ecosystems.md#docker).

@@ -12,11 +12,15 @@ npm tarballs, wheels, jars, crates, NuGet packages, gems, deb/rpm/apk, Helm char
 That is the whole workflow for most repositories. Packages land in `_packages/<ecosystem>/` with a
 `SHA256SUMS` file, are uploaded as a workflow artifact, and a summary table is written to the job page.
 
+In a second job, **`mode: publish`** sends them on: to npm, PyPI, NuGet, RubyGems, container registries,
+OCI registries for Helm charts and GitHub Releases, with trusted publishing (OIDC) where the registry offers it.
+
 📖 **The [wiki](https://github.com/RudraLabs-dev/universal-package-builder/wiki) is the full manual:**
 [getting started](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Getting-Started),
 [workflow recipes](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Workflow-Recipes),
 the exact commands [per ecosystem](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Ecosystems),
 [toolchains and runners](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Toolchains-and-Runners),
+[publishing](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Publishing),
 [security](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Security) and
 [troubleshooting](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Troubleshooting).
 
@@ -121,7 +125,57 @@ jobs:
 
 See [`examples/release.yml`](examples/release.yml): a read-only build job (tag version, cross-compiled
 Go binaries), then a release job that downloads the packages, runs `actions/attest-build-provenance` over
-`SHA256SUMS` and uploads them to a GitHub Release. The release job never runs the repository's code.
+`SHA256SUMS` and uploads them to a GitHub Release with publish mode. The release job never runs the
+repository's code.
+
+### 4. Publish to registries
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.pkg.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: pkg
+        uses: RudraLabs-dev/universal-package-builder@v1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write   # GitHub Release
+      id-token: write   # trusted publishing: no stored tokens
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: _packages
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          mode: publish
+          publish-to: npm, pypi, github-release
+```
+
+Every `SHA256SUMS` is checked before the first upload, versions that are already published are skipped (so a
+failed job can be re-run), each client sees only its own credential, and pull requests can only do a
+`dry-run`. Targets, credentials, trusted publishing and dist-tags are explained on the
+[Publishing](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Publishing) page;
+[`examples/publish.yml`](examples/publish.yml) adds images, charts and provenance.
+
+| `publish-to` | Files | Client | Credential |
+|---|---|---|---|
+| `npm` | npm tarballs | `npm publish` | `NODE_AUTH_TOKEN` / `NPM_TOKEN`, or trusted publishing |
+| `pypi` | wheels, sdists | `twine upload` | `PYPI_TOKEN`, or trusted publishing |
+| `nuget` | `.nupkg` | `dotnet nuget push` | `NUGET_API_KEY`, `GITHUB_TOKEN` for GitHub Packages, or trusted publishing |
+| `rubygems` | `.gem` | `gem push` | `GEM_HOST_API_KEY`, or trusted publishing |
+| `images` | `docker save` tarballs | `docker` / `podman` | `GITHUB_TOKEN` for ghcr.io, or `REGISTRY_USERNAME` + `REGISTRY_PASSWORD` |
+| `helm` | chart `.tgz` | `helm push` (OCI) | as for `images` |
+| `github-release` | every file but image tarballs | REST API | `GITHUB_TOKEN` |
 
 ## Versions
 
@@ -156,6 +210,8 @@ like any other step that executes the checked-out code:
 * Give the job only the permissions it needs (`contents: read` for building, as in the examples).
 * Build in one job and publish or sign in a later job that only downloads the artifacts, so the
   publishing credentials never meet the build scripts. [`examples/release.yml`](examples/release.yml) does this.
+  Publish mode is made for that job: it runs none of the repository's code, refuses to publish from pull
+  requests, and gives each registry client only its own credential.
 * Pin the action to `@v1`, an exact `@v1.x.y`, or a full commit SHA (see [Versions](#versions)).
 
 To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
@@ -164,7 +220,7 @@ To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 
 | Input | Default | Description |
 |---|---|---|
-| `mode` | `build` | `build` or `detect` (scan only, emit matrix) |
+| `mode` | `build` | `build`, `detect` (scan only, emit matrix) or `publish` (publish the packages in `output-dir`) |
 | `path` | `.` | Directory to scan |
 | `project` | | Only these project ids (from the matrix) |
 | `ecosystems` | `auto` | Restrict to e.g. `node,python` |
@@ -183,6 +239,22 @@ To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 | `docker-save` | `false` | Export images as `.tar` |
 | `config` | `.github/package-builder.json` | Per-project overrides |
 
+Publish mode:
+
+| Input | Default | Description |
+|---|---|---|
+| `publish-to` | | `npm`, `pypi`, `nuget`, `rubygems`, `images`, `helm`, `github-release` |
+| `dry-run` | `false` | Check everything, upload nothing |
+| `skip-existing` | `true` | Leave versions that are already published alone |
+| `github-token` | `GITHUB_TOKEN` | GitHub Releases, ghcr.io, GitHub Packages |
+| `npm-registry`, `npm-tag`, `npm-stage` | npmjs.com, `latest`/`next`, `false` | npm registry, dist-tag, `npm stage publish` |
+| `pypi-url` | PyPI | Python index upload URL |
+| `nuget-source`, `nuget-user` | nuget.org | NuGet feed; nuget.org user for trusted publishing |
+| `rubygems-host` | rubygems.org | Gem server |
+| `image-prefix`, `image-tags` | `ghcr.io/<owner>` | Where images go, extra tags such as `latest` |
+| `chart-prefix` | `ghcr.io/<owner>/charts` | OCI registry for Helm charts |
+| `release-tag` | the pushed tag | GitHub Release to upload to |
+
 ## Outputs
 
 | Output | Description |
@@ -195,6 +267,8 @@ To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 | `count`, `output-dir`, `artifact-name` | Build summary |
 | `docker-images` | Image references built locally |
 | `failed` | Ids of failed projects |
+| `published` | Publish mode: `[{target, file, name, version, destination, status, detail, url}]` |
+| `release-url` | Publish mode: the GitHub Release |
 
 ## Per-project configuration
 
@@ -237,6 +311,7 @@ No dependencies, Node.js ≥ 18:
 ```bash
 node src/main.js detect --path ../my-repo            # what would be built, with which toolchains
 node src/main.js build  --path ../my-repo --run-tests --output-dir /tmp/pkgs
+node src/main.js publish --output-dir /tmp/pkgs --publish-to npm,pypi --dry-run
 ```
 
 ## Design notes
@@ -244,7 +319,8 @@ node src/main.js build  --path ../my-repo --run-tests --output-dir /tmp/pkgs
 * **Zero runtime dependencies.** The action runs straight from the checkout: no `dist/` bundle, nothing to audit but this repo.
 * **Supply chain.** Every third-party action is pinned to a full commit SHA; packages get a `SHA256SUMS` file ready for `attest-build-provenance`.
 * **Safe output handling.** The output directory is only wiped if this action created it; artifacts from different projects never overwrite each other.
-* **Deliberately not done:** publishing to registries (npm, PyPI, Maven Central, crates.io, …) and pushing images. Those need credentials and release policy, so use the `artifacts` / `docker-images` outputs in a follow-up step you control.
+* **Publishing is a separate mode.** A build never publishes; `mode: publish` does, in a job of its own, with each registry's official client.
+* **Deliberately not done:** crates.io, Maven Central, Packagist, Hex and pub.dev, whose tools publish from the source tree or sign in their own way; multi-platform image manifests; package signing and PyPI attestations (use `attest-build-provenance` for provenance).
 
 ### Known limitations
 
@@ -281,7 +357,9 @@ links, anchors and coverage (every input, output and ecosystem), and
 CI (`.github/workflows/ci.yml`) runs unit tests on Linux, Windows and macOS, then uses the action on itself:
 detect over `test/fixtures`, one e2e job per detected project, a Windows subset, one macOS job (unit tests
 plus the npm, Gradle, Rust, CPack and Swift fixtures: free accounts get only 5 concurrent macOS runners)
-and a Go cross-compile check.
+and a Go cross-compile check. An e2e publish job sends the e2e packages to throwaway registries on the runner
+(Verdaccio, pypiserver, a NuGet folder feed, a gem server and a registry for images and charts) with the real
+clients, twice, and checks that they come back unchanged.
 
 Releases are cut by pushing a `vX.Y.Z` tag: `.github/workflows/release.yml` runs the whole CI on it,
 publishes the release and moves the major tag. See [RELEASING.md](RELEASING.md).

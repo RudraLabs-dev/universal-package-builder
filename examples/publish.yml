@@ -1,0 +1,74 @@
+# On a version tag: build every package, then publish each one to its registry
+# and attach them all to a GitHub Release, signing in with trusted publishing
+# (OIDC) instead of stored tokens.
+#
+# Two jobs on purpose: `build` runs the repository's build scripts, so it gets
+# read-only permissions and no secrets; `publish` never runs the repository's
+# code, it only downloads the finished packages and uploads them.
+#
+# Before the first run, register this workflow file (publish.yml) and the
+# `release` environment as a trusted publisher on each registry:
+# https://github.com/RudraLabs-dev/universal-package-builder/wiki/Publishing#trusted-publishing
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.pkg.outputs.artifact-name }}
+      count: ${{ steps.pkg.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: pkg
+        uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          run-tests: true
+          docker-save: true     # images as .tar files, for the publish job to push
+
+  publish:
+    needs: build
+    if: needs.build.outputs.count != '0'
+    runs-on: ubuntu-latest
+    environment: release        # the name the trusted publishers check; add required reviewers to gate releases
+    permissions:
+      contents: write           # create the GitHub Release
+      id-token: write           # trusted publishing, and signing the provenance
+      attestations: write       # store the provenance
+      packages: write           # push images and charts to ghcr.io
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: _packages
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: _packages/SHA256SUMS
+
+      - id: publish
+        uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          mode: publish
+          # Keep the targets you use. Prerelease versions go to the npm dist-tag `next`.
+          publish-to: npm, pypi, images, helm, github-release
+          # Move `latest` only for final versions: v2.0.0-rc.1 is tagged `next`.
+          image-tags: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+        # A registry without trusted publishing takes a token from a secret instead:
+        # env:
+        #   NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+
+      - name: Show what was published
+        env:
+          PUBLISHED: ${{ steps.publish.outputs.published }}
+        run: echo "$PUBLISHED" | jq -r '.[] | "\(.status)\t\(.target)\t\(.name) \(.version)"'

@@ -77,6 +77,174 @@ jobs:
           echo "$FILES"
           test "${COUNT:-0}" -gt 0 || { echo "::error::no package produced"; exit 1; }
 
+  # Publish mode end to end: the e2e packages go to throwaway registries on this runner
+  # through the real clients (npm, twine, dotnet, gem, docker, helm), twice, and come back
+  # out unchanged. Nothing leaves the runner. Pull requests only rehearse, because the
+  # action refuses to publish from them.
+  publish:
+    name: e2e publish (local registries)
+    needs: e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      DRY_RUN: ${{ startsWith(github.event_name, 'pull_request') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # One folder per artifact, each with its own SHA256SUMS: the monorepo layout.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-linux-*
+          path: _packages
+
+      - name: Start throwaway registries
+        run: |
+          set -euo pipefail
+          cfg="$RUNNER_TEMP/verdaccio"
+          mkdir -p "$cfg" "$RUNNER_TEMP/pypi" "$RUNNER_TEMP/nuget-feed"
+          # No uplink: the registry holds only what this job publishes.
+          cat > "$cfg/config.yaml" <<'EOF'
+          storage: /verdaccio/storage/data
+          auth:
+            htpasswd:
+              file: /verdaccio/storage/htpasswd
+          uplinks: {}
+          packages:
+            '**':
+              access: $all
+              publish: $authenticated
+          log: { type: stdout, format: pretty, level: warn }
+          EOF
+          docker run -d --name verdaccio -p 127.0.0.1:4873:4873 -v "$cfg:/verdaccio/conf:ro" verdaccio/verdaccio:6
+          docker run -d --name registry -p 127.0.0.1:5000:5000 registry:2
+          python3 -m venv "$RUNNER_TEMP/pypiserver"
+          "$RUNNER_TEMP/pypiserver/bin/pip" install --quiet --disable-pip-version-check pypiserver==2.4.3
+          nohup "$RUNNER_TEMP/pypiserver/bin/pypi-server" run -i 127.0.0.1 -p 8090 -a . -P . "$RUNNER_TEMP/pypi" > "$RUNNER_TEMP/pypiserver.log" 2>&1 &
+          gem_key=$(openssl rand -hex 16)
+          echo "::add-mask::$gem_key"
+          nohup node test/helpers/gem-server.js 9292 "$gem_key" "$RUNNER_TEMP/gems" > "$RUNNER_TEMP/gem-server.log" 2>&1 &
+          for url in http://127.0.0.1:4873/-/ping http://127.0.0.1:5000/v2/ http://127.0.0.1:8090/ http://127.0.0.1:9292/api/v1/versions/none.json; do
+            code=000
+            for _ in $(seq 60); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)
+              [ "$code" != 000 ] && break
+              sleep 1
+            done
+            echo "$url -> $code"
+            [ "$code" != 000 ] || { echo "::error::$url did not come up"; exit 1; }
+          done
+          # Signing up on verdaccio answers with an npm token.
+          pass=$(openssl rand -hex 16)
+          npm_token=$(curl -fsS -X PUT -H 'Content-Type: application/json' -d "{\"name\":\"ci\",\"password\":\"$pass\"}" http://127.0.0.1:4873/-/user/org.couchdb.user:ci | jq -r .token)
+          echo "::add-mask::$npm_token"
+          {
+            echo "NODE_AUTH_TOKEN=$npm_token"
+            echo "GEM_HOST_API_KEY=$gem_key"
+            echo "PYPI_TOKEN=pypiserver-takes-any-password"
+          } >> "$GITHUB_ENV"
+
+      - id: publish
+        uses: ./
+        with:
+          mode: publish
+          publish-to: npm, pypi, nuget, rubygems, images, helm
+          dry-run: ${{ env.DRY_RUN }}
+          npm-registry: http://127.0.0.1:4873/
+          pypi-url: http://127.0.0.1:8090/
+          nuget-source: ${{ runner.temp }}/nuget-feed
+          rubygems-host: http://127.0.0.1:9292
+          image-prefix: localhost:5000/e2e
+          image-tags: latest
+          chart-prefix: localhost:5000/charts
+
+      - name: Check what the registries hold
+        env:
+          PUBLISHED: ${{ steps.publish.outputs.published }}
+        run: |
+          set -euo pipefail
+          echo "$PUBLISHED" | jq -r '.[] | [.target, .name, .version, .status] | @tsv'
+          want=published; [ "$DRY_RUN" = true ] && want=dry-run
+          echo "$PUBLISHED" | jq -e --arg want "$want" 'all(.[]; .status == $want)' > /dev/null || { echo "::error::expected every package to be $want"; exit 1; }
+          for t in npm pypi nuget rubygems images helm; do
+            echo "$PUBLISHED" | jq -e --arg t "$t" 'any(.[]; .target == $t)' > /dev/null || { echo "::error::nothing for $t"; exit 1; }
+          done
+          [ "$DRY_RUN" = true ] && exit 0
+          # Each registry hands back what went in. Versions come from the results: a tag build
+          # stamps the tag into some packages (.NET, Helm, images).
+          ver() { echo "$PUBLISHED" | jq -er --arg t "$1" --arg n "$2" 'first(.[] | select(.target == $t and .name == $n) | .version)' || { echo "::error::no $1 result for $2" >&2; return 1; }; }
+          built() { find _packages -name "$1" | head -n 1; }
+          d="$RUNNER_TEMP/check"
+          v=$(ver npm @demo/hello-npm)
+          test "$(npm view "@demo/hello-npm@$v" version --registry http://127.0.0.1:4873/)" = "$v"
+          v=$(ver pypi hello_py)
+          "$RUNNER_TEMP/pypiserver/bin/pip" download --quiet --disable-pip-version-check --no-deps --no-cache-dir --index-url http://127.0.0.1:8090/simple/ --dest "$d/pypi" "hello-py==$v"
+          cmp "$d/pypi/hello_py-$v-py3-none-any.whl" "$(built "hello_py-$v-py3-none-any.whl")"
+          v=$(ver nuget Demo.HelloDotnet)
+          find "$RUNNER_TEMP/nuget-feed" -iname "demo.hellodotnet.$v.nupkg" | grep .
+          v=$(ver rubygems hello_gem)
+          curl -fsS --create-dirs -o "$d/hello_gem.gem" "http://127.0.0.1:9292/gems/hello_gem-$v.gem"
+          cmp "$d/hello_gem.gem" "$(built "hello_gem-$v.gem")"
+          for ref in $(echo "$PUBLISHED" | jq -r '.[] | select(.target == "images") | .destination | split(", ")[]'); do
+            repo=${ref#localhost:5000/}
+            curl -fsS "http://127.0.0.1:5000/v2/${repo%:*}/tags/list" | jq -e --arg t "${repo##*:}" '.tags | index($t)' > /dev/null
+            echo "registry has $ref"
+          done
+          v=$(ver helm hello-chart)
+          helm pull oci://localhost:5000/charts/hello-chart --version "$v" --plain-http -d "$d/helm"
+          cmp "$d/helm/hello-chart-$v.tgz" "$(built "hello-chart-$v.tgz")"
+
+      - id: again
+        name: Publish again
+        if: env.DRY_RUN != 'true'
+        uses: ./
+        with:
+          mode: publish
+          publish-to: npm, pypi, nuget, rubygems, images, helm
+          npm-registry: http://127.0.0.1:4873/
+          pypi-url: http://127.0.0.1:8090/
+          nuget-source: ${{ runner.temp }}/nuget-feed
+          rubygems-host: http://127.0.0.1:9292
+          image-prefix: localhost:5000/e2e
+          image-tags: latest
+          chart-prefix: localhost:5000/charts
+
+      - name: Check the second run found everything there
+        if: env.DRY_RUN != 'true'
+        env:
+          PUBLISHED: ${{ steps.again.outputs.published }}
+        # Image tags are pushed again (a registry moves a tag); every version is already there.
+        run: |
+          echo "$PUBLISHED" | jq -r '.[] | [.target, .name, .version, .status] | @tsv'
+          echo "$PUBLISHED" | jq -e 'length > 0 and all(.[]; .status == (if .target == "images" then "published" else "exists" end))' > /dev/null
+
+      # The real API with this job's read-only token: a dry run must not need more.
+      - id: release
+        name: Rehearse a GitHub Release
+        uses: ./
+        with:
+          mode: publish
+          publish-to: github-release
+          release-tag: v1.1.0
+          dry-run: true
+
+      - name: Check the rehearsal
+        env:
+          PUBLISHED: ${{ steps.release.outputs.published }}
+        # Image tarballs stay out of releases.
+        run: |
+          echo "$PUBLISHED" | jq -r '.[] | [.file, .status] | @tsv'
+          echo "$PUBLISHED" | jq -e 'length > 0 and all(.[]; .status == "dry-run")' > /dev/null
+          echo "$PUBLISHED" | jq -e 'any(.[]; .file | test("hello_gem-[^/]+\\.gem$")) and all(.[]; .file | test("docker-app-[^/]+\\.tar$") | not)' > /dev/null
+
+      - name: Registry logs
+        if: failure()
+        run: |
+          docker logs verdaccio 2>&1 | tail -n 40 || true
+          docker logs registry 2>&1 | tail -n 40 || true
+          tail -n 40 "$RUNNER_TEMP/pypiserver.log" "$RUNNER_TEMP/gem-server.log" || true
+
   cross-os:
     name: ${{ matrix.fixture }} on ${{ matrix.os }}
     strategy:

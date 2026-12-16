@@ -50,6 +50,7 @@ GitHub, and no floating tag moves for them. Try one with `@v1.2.0-rc.1`.
 
 | Version | Highlights |
 |---|---|
+| [v1.2.0](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.2.0) | New `publish` mode: npm, PyPI, NuGet, RubyGems, container images, Helm charts and GitHub Releases, with trusted publishing (OIDC), checksum checks and safe re-runs. See [Publishing](Publishing.md). |
 | [v1.1.0](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.1.0) | New `rpm` ecosystem for `.spec` files. sbt, Dart/Flutter, Elixir, Swift and Autotools out of beta, built end to end in CI, with fixes for sbt 2 output, test steps without test folders, and Hex/Rebar installs. |
 | [v1.0.0](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.0.0) | First stable release: 20 ecosystems, toolchain detection, detect mode with a build matrix, per-project configuration, `SHA256SUMS`. |
 | [v1.0.0-rc.1](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.0.0-rc.1) | Release candidate of v1.0.0. |

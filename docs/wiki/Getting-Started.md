@@ -124,5 +124,6 @@ To see what would be built without building anything, run with `mode: detect`, o
 
 * Many projects or several operating systems: [detect once, fan out](Workflow-Recipes.md#monorepo-detect-once-fan-out).
 * Releases on tags with provenance: [release recipe](Workflow-Recipes.md#release-on-a-tag-with-provenance).
+* Publish to npm, PyPI, NuGet, RubyGems or ghcr.io from a second job: [Publishing](Publishing.md).
 * Change commands, versions or artifacts of one project: [Configuration](Configuration.md).
 * Something failed: [Troubleshooting](Troubleshooting.md).

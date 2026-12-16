@@ -3,7 +3,8 @@
 Universal Package Builder is a GitHub Action that reads a repository and the runner it runs on, works out
 which projects live in the repository, installs the toolchain versions those projects ask for, and builds
 their distributable packages: npm tarballs, wheels, jars, crates, NuGet packages, gems, `.deb` and `.rpm`
-files, Helm charts, container images and more.
+files, Helm charts, container images and more. In a later job it can publish them: to npm, PyPI, NuGet,
+RubyGems, container registries and GitHub Releases, with trusted publishing where the registry offers it.
 
 ```yaml
 - uses: actions/checkout@v7
@@ -14,7 +15,7 @@ That is the whole setup for most repositories. The packages land in `_packages/<
 with a `SHA256SUMS` file, are uploaded as a workflow artifact, and a summary table is written to the job page.
 
 This wiki is the full manual. The [README](https://github.com/RudraLabs-dev/universal-package-builder#readme)
-is the short version. Everything here describes **v1.1.0**, the release `@v1` points to.
+is the short version. Everything here describes **v1.2.0**, the release `@v1` points to.
 
 ## Find your way
 
@@ -22,13 +23,14 @@ is the short version. Everything here describes **v1.1.0**, the release `@v1` po
 |---|---|
 | add the action to a repository and understand the first run | [Getting started](Getting-Started.md) |
 | copy a ready-made workflow: monorepo matrix, tag release, cross-OS, self-hosted | [Workflow recipes](Workflow-Recipes.md) |
+| publish the packages to npm, PyPI, NuGet, RubyGems, ghcr.io or a GitHub Release | [Publishing](Publishing.md) |
 | look up an input, an output or the log and summary format | [Inputs and outputs](Inputs-and-Outputs.md) |
 | change what gets built for one project | [Configuration](Configuration.md) |
 | know exactly which commands run for your language and what they produce | [Ecosystems](Ecosystems.md) |
 | know which Node, Java, Python… version you get, and on which runner | [Toolchains and runners](Toolchains-and-Runners.md) |
 | understand the internals | [How it works](How-It-Works.md) |
 | use it safely with pull requests, secrets and releases | [Security](Security.md) |
-| choose between `@v1`, `@v1.1.0` and a commit SHA | [Versions and releases](Versions-and-Releases.md) |
+| choose between `@v1`, `@v1.2.0` and a commit SHA | [Versions and releases](Versions-and-Releases.md) |
 | fix a failing run | [Troubleshooting](Troubleshooting.md) |
 | try it on your own machine | [Running locally](Running-Locally.md) |
 | support another build tool | [Adding an ecosystem](Adding-an-Ecosystem.md) |
@@ -76,14 +78,17 @@ flowchart LR
 With `mode: detect` the action stops after step 1 and emits a matrix, so a monorepo can build every project
 in its own job, on the runner that project needs. See [Workflow recipes](Workflow-Recipes.md#monorepo-detect-once-fan-out).
 
+With `mode: publish`, in a job that downloaded the artifact, it checks the packages against `SHA256SUMS` and
+publishes each one to its registry with the registry's own client. See [Publishing](Publishing.md).
+
 ## Design in three lines
 
 * **No runtime dependencies.** The action is plain Node.js, runs straight from its checkout, and has no
   bundle to audit. Third-party actions it uses are pinned to full commit SHAs.
 * **Your build, not ours.** It runs the commands each ecosystem's own tooling expects (`npm pack`,
   `python -m build`, `mvn package`, `cargo build`, …), so packages match what you would build by hand.
-* **Safe by default.** It needs only `contents: read`, publishes nothing, and only ever wipes an output
-  folder it created itself.
+* **Safe by default.** A build needs only `contents: read` and publishes nothing; publishing is a separate
+  mode, for a job that never runs the repository's code. It only ever wipes an output folder it created itself.
 
 ## About this wiki
 

@@ -12,7 +12,7 @@
 4. **The job summary**: one row per project with its result and the first part of its error.
 
 To see what would be built without building anything, run the action with `mode: detect`, or
-[run it locally](Running-Locally.md).
+[run it locally](Running-Locally.md). For publish mode, see [Publishing fails](#publishing-fails).
 
 ## Messages
 
@@ -24,7 +24,7 @@ To see what would be built without building anything, run the action with `mode:
 | `unknown project id(s): x. Detected: …` | Use an id from the list in the message. Ids look like `node:apps/web`; the root is `node:.`. |
 | `config file … is not valid JSON` | JSON allows no comments and no trailing commas. |
 | `config file '…' not found` | The [`config`](Inputs-and-Outputs.md#config) input is relative to the workspace. |
-| `mode must be 'detect' or 'build'` | Fix the `mode` input. |
+| `mode must be 'detect', 'build' or 'publish'` | Fix the `mode` input. |
 | `output-dir must not be the workspace root` | Use a folder such as `_packages` or `dist-packages`. |
 
 ### A project fails
@@ -138,6 +138,37 @@ on macOS runners, so `docker` projects are skipped there.
 * **RPM:** `BuildRequires` that the image's repositories do not have make `dnf builddep` fail. Build in an image
   whose repositories have them, for example your own image with the extra repositories (EPEL, CRB) enabled, set
   with `image` in the [configuration](Configuration.md#ecosystem-keys).
+
+## Publishing fails
+
+In publish mode, read the `🚀 <registry> → <destination>` groups: each names the credential it uses, prints
+every client command, and ends with one line per package. A [dry run](Publishing.md#dry-runs-and-pull-requests)
+shows the same without uploading.
+
+| Message | What to do |
+|---|---|
+| `refusing to publish from a pull_request event` | Publish from a `push`, `release` or `workflow_dispatch` run. On pull requests, set `dry-run: true`. |
+| `output-dir '…' does not exist: download the build's artifact into it first` | The `path` of `actions/download-artifact` must be the [`output-dir`](Inputs-and-Outputs.md#output-dir) (`_packages` by default). |
+| `the checksum check failed, so nothing was published` | A file changed after the build. If a step between build and publish rewrites files on purpose (signing, say), write a new `SHA256SUMS` after it. |
+| `nothing to publish: … has no file for …` | The artifact holds no package for those targets. Images need [`docker-save: true`](Inputs-and-Outputs.md#docker-save) in the build. |
+| `no credential for <registry>: set …` | Pass the token in the step's `env:`, or set up [trusted publishing](Publishing.md#trusted-publishing) and give the job `id-token: write`. |
+| `… refused the trusted publishing exchange (HTTP 4xx): …` | The trusted publisher on the registry does not match this run. Compare owner, repository, workflow file name and environment, character by character. For NuGet, [`nuget-user`](Inputs-and-Outputs.md#nuget-user) must be the policy owner's profile name. |
+| npm fails with `ENEEDAUTH`, `E401`, `E403` or `E404` under trusted publishing | Same as above: npm got no upload token for the package. Check its *Trusted Publisher* settings on npmjs.com. |
+| npm fails with `E402 Payment Required` | A scoped package is private by default: add `"publishConfig": { "access": "public" }` to its `package.json`. |
+| `npm moves "latest" only forward and X is newer than Y` | Publishing a fix for an older line: set [`npm-tag`](Inputs-and-Outputs.md#npm-tag), for example `v1`. |
+| `package.json sends X to … (publishConfig.registry), but npm-registry is …` | Publish that package in a step whose `npm-registry` is the one in its `package.json`. |
+| `twine check: …` | The package metadata does not pass `twine check`, often the README markup. Fix it in the project and build again. |
+| `the release already has a different X (sha256 …)` | The release already has a file of that name with other content. Release a new version, or delete the asset first. |
+| `two different files are named X` | Two artifacts have a file with the same name, and release assets are flat. Rename one in its build. |
+| `github-release needs a tag` | The run is not for a tag: set [`release-tag`](Inputs-and-Outputs.md#release-tag). |
+| `tag X does not exist in owner/repo: push the tag first` | Releases are made for existing tags only. |
+| `X would also be pushed from Y` | Two image tarballs have the same name and tag, typically one per runner architecture. Give each its own tag, or build a multi-platform image with `docker/build-push-action`. |
+| `denied: permission_denied: write_package` | Give the job `packages: write`. A package that belongs to another repository must also grant this one access, in the package's settings. |
+| `release X is immutable: new assets cannot be added to it` | An immutable release takes no files once published. Let publish mode create the release (it uploads before it publishes), or upload before publishing it yourself. |
+| `npm trusted publishing needs Node 22.14 or later` | Keep `setup-toolchains: true` (it then sets up Node.js 24), or set up Node.js yourself. |
+| `Python is not on PATH; it is needed to run twine` | Keep `setup-toolchains: true`, or set up Python before the step. |
+
+A failed publish job can usually be re-run as it is: what went out the first time is reported as `exists`.
 
 ## Still stuck?
 

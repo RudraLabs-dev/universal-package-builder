@@ -11,9 +11,11 @@ refers to files in the [repository](https://github.com/RudraLabs-dev/universal-p
 |---|---|---|
 | Check Node.js for the builder | always | Looks for `node` 18 or newer on `PATH`. |
 | Install Node.js for the builder | the check failed | Installs Node.js 22 with `actions/setup-node`. |
-| Detect projects and environment | always | `node src/main.js detect`: scans, writes the [detection outputs](Inputs-and-Outputs.md#detection-outputs) and the toolchain plan. |
-| Set up … (one step per toolchain) | `mode: build`, `setup-toolchains: true`, and the plan has a value for that tool | Runs the pinned setup action. See [Toolchains](Toolchains-and-Runners.md#toolchains). |
+| Detect projects and environment | `mode: detect` or `build` | `node src/main.js detect`: scans, writes the [detection outputs](Inputs-and-Outputs.md#detection-outputs) and the toolchain plan. |
+| Plan publishing | `mode: publish` | `node src/main.js publish-plan`: looks at the files in the output folder and plans the toolchains the publish clients need. |
+| Set up … (one step per toolchain) | `mode: build` or `publish`, `setup-toolchains: true`, and the plan has a value for that tool | Runs the pinned setup action. See [Toolchains](Toolchains-and-Runners.md#toolchains). |
 | Build packages | `mode: build` | `node src/main.js build`: scans again, builds, collects, writes `SHA256SUMS`, the [build outputs](Inputs-and-Outputs.md#build-outputs) and the job summary. |
+| Publish packages | `mode: publish` | `node src/main.js publish`: checks the checksums and publishes; see [The publish pipeline](#the-publish-pipeline). |
 | Upload packages | `mode: build`, `upload-artifacts: true`, the run was not cancelled, and at least one file was produced | `actions/upload-artifact` with the output folder. |
 
 Three details follow from this layout:
@@ -37,7 +39,13 @@ src/env.js                 probes the runner: OS, architecture, git context, too
 src/ecosystems/index.js    the list of ecosystems, in the order they are tried
 src/ecosystems/*.js        one module per family: node, python, jvm, go, rust, dotnet, scripting, native, packaging
 src/ecosystems/rpmbuild.sh the RPM build script, used in a container or on the runner
-src/util/                  small helpers: files, globs, TOML, versions, workflow commands
+src/publish/index.js       publish mode: inputs, the checksum check, the targets in order, outputs, summary
+src/publish/files.js       finds the package files, checks SHA256SUMS, reads names and versions from inside them
+src/publish/targets.js     npm, PyPI, NuGet, RubyGems, images and Helm: one object per target
+src/publish/github.js      GitHub Releases, through the REST API
+src/publish/oidc.js        trusted publishing: GitHub's OIDC token, swapped for a registry token
+src/publish/run.js         runs a client with a clean environment, masks and redacts secrets
+src/util/                  small helpers: files, globs, TOML, versions, workflow commands, tar/gzip/zip readers
 ```
 
 There are **no runtime dependencies**: no `node_modules`, no bundled `dist/`. The action runs straight from
@@ -176,17 +184,57 @@ The job summary has a table of the runner (OS, architecture, hosting, event, ref
 and a table of results with one row per project: ecosystem, toolchain, result, packages with their sizes,
 built images, and time. In detect mode it has a table of the detected projects instead.
 
+## The publish pipeline
+
+`src/publish/index.js` runs these stages; what they mean for users is on the [Publishing](Publishing.md) page.
+
+1. **Guard.** Refuse a `pull_request*` event unless `dry-run` is on.
+2. **Gather.** Walk the output folder (hidden files and `SHA256SUMS` aside), hash every file, and check each
+   `SHA256SUMS` against the files of its folder. A mismatch stops here.
+3. **Inspect.** Read each file's kind, name and version from inside it, with the dependency-free readers in
+   `src/util/archive.js`: `package/package.json` or `<dir>/PKG-INFO` or `<chart>/Chart.yaml` in a `.tgz`, the
+   `.nuspec` in a `.nupkg` (a zip), `metadata.gz` in a `.gem` (a tar), `manifest.json` or `index.json` in an
+   image tarball. A `.tgz` is opened only when `npm`, `pypi` or `helm` is selected.
+4. **Publish, target by target**, in a fixed order. Each target object has the same shape:
+
+   | Member | Job |
+   |---|---|
+   | `wants(info)` | which files it takes |
+   | `credential(ctx)` | which credential it will use, for the log |
+   | `prepare(ctx)` | finds or installs the client, makes the temporary config, signs in (OIDC exchange, `docker login`) |
+   | `publish(item, state, ctx)` | one file: look up what exists, upload, return a status |
+   | `finish(state, ctx, results)` | after all files (GitHub Releases: `SHA256SUMS`, publish the draft) |
+   | `cleanup(state)` | removes the temporary config |
+
+5. **Report.** Set the `published` and `release-url` outputs and write the summary table, also when a stage
+   failed half-way. The temporary folder in `RUNNER_TEMP` is removed.
+
+Every client runs through `src/publish/run.js`, which starts it with a clean environment (no `INPUT_*`
+variables, no credential variable but its own), in the temporary folder, and prints its output with every
+secret replaced by `***`.
+
 ## Errors that stop the whole step
 
 These fail the step before any project is built:
 
 | Message | Cause |
 |---|---|
-| `mode must be 'detect' or 'build'` | another value for `mode` |
+| `mode must be 'detect', 'build' or 'publish'` | another value for `mode` |
 | `path '…' does not exist` | `path` points at nothing |
 | `config file … is not valid JSON` | the configuration file does not parse |
 | `config file '…' not found` | `config` names a missing file (the default locations may be missing) |
 | `unknown project id(s): …` | `project` names an id that was not detected; the message lists the detected ones |
 | `output-dir must not be the workspace root` | `output-dir: .` |
+
+In publish mode, these fail the step before anything is uploaded:
+
+| Message | Cause |
+|---|---|
+| `publish-to is empty` | publish mode without targets |
+| `unknown publish-to target(s): …` | a target that does not exist; the message lists the choices |
+| `refusing to publish from a pull_request event` | a pull request run without `dry-run: true` |
+| `output-dir '…' does not exist` | the artifact was not downloaded into `output-dir` |
+| `the checksum check failed, so nothing was published` | a file does not match its `SHA256SUMS` line |
+| `nothing to publish: …` | none of the targets has a file in `output-dir` |
 
 Set the environment variable `UPB_DEBUG=1` to also print the stack trace of such an error.

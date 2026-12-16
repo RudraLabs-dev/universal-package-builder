@@ -9,6 +9,7 @@ const fsx = require('./util/fsx');
 const { probe } = require('./env');
 const { discover, toolchainPlan, publicProject } = require('./detect');
 const { buildAll, fmtSize } = require('./build');
+const { publishAll, planPublish, readPublishInputs } = require('./publish');
 
 function applyCliArgs(argv) {
   let mode = null;
@@ -75,6 +76,12 @@ const toolchainText = (p) =>
 
 const ecoText = (p) => (p.meta.pm ? `${p.label} (${p.meta.pm})` : p.meta.frontend ? `${p.label} (${p.meta.frontend})` : p.label);
 
+function modeDetail(mode, inputs) {
+  if (mode === 'build') return ` · tests ${inputs.runTests ? 'on' : 'off'}${inputs.version ? ` · version \`${inputs.version}\`` : ''}`;
+  if (mode === 'publish') return ` · ${inputs.targets.join(', ')}${inputs.dryRun ? ' · dry run' : ''} · skip-existing ${inputs.skipExisting ? 'on' : 'off'}`;
+  return '';
+}
+
 function envMarkdown(env, mode, inputs) {
   const tools = Object.entries(env.tools).filter(([, v]) => v).map(([k]) => k);
   return [
@@ -84,7 +91,7 @@ function envMarkdown(env, mode, inputs) {
     '|---|---|',
     `| Runner | \`${env.os}/${env.arch}\` · ${env.hosting}${env.runnerName ? ` · ${env.runnerName}` : ''} |`,
     `| Trigger | ${env.event || 'local'} · \`${env.ref || 'n/a'}\`${env.sha ? ` @ \`${env.sha.slice(0, 7)}\`` : ''} |`,
-    `| Mode | ${mode}${mode === 'build' ? ` · tests ${inputs.runTests ? 'on' : 'off'}${inputs.version ? ` · version \`${inputs.version}\`` : ''}` : ''} |`,
+    `| Mode | ${mode}${modeDetail(mode, inputs)} |`,
     `| Tools on PATH | ${tools.map((t) => `\`${t}\``).join(' ') || '—'} |`,
     '',
   ].join('\n');
@@ -105,7 +112,22 @@ async function main() {
   const cliMode = applyCliArgs(process.argv.slice(2));
   const env = probe();
   const mode = (cliMode || gha.input('mode', 'build')).toLowerCase();
-  if (!['detect', 'build'].includes(mode)) throw new Error(`mode must be 'detect' or 'build' (got '${mode}')`);
+  if (!['detect', 'build', 'publish', 'publish-plan'].includes(mode)) throw new Error(`mode must be 'detect', 'build' or 'publish' (got '${mode}')`);
+
+  // ---- publish: no repository scan, only the files in output-dir ----------
+  if (mode === 'publish-plan') {
+    // (the composite action's first pass in publish mode: which toolchains the publish step needs)
+    const plan = await planPublish({ env, inputs: readPublishInputs(env) });
+    for (const [k, v] of Object.entries(plan)) gha.setOutput(k, v);
+    return;
+  }
+  if (mode === 'publish') {
+    const pinputs = readPublishInputs(env);
+    gha.summary(envMarkdown(env, mode, pinputs));
+    await publishAll({ env, inputs: pinputs });
+    return;
+  }
+
   const inputs = readInputs(env);
   if (!fsx.isDir(inputs.path)) throw new Error(`path '${inputs.path}' does not exist`);
   const config = loadConfig(inputs, env);

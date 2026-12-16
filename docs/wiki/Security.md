@@ -35,6 +35,8 @@ Besides your dependencies, a build may fetch:
 | RPM build dependencies | the spec's `BuildRequires` are missing | the distribution's repositories, with `dnf builddep` |
 | Debian build dependencies | a Debian package is built as root or with sudo | the runner's apt repositories, with `apt-get build-dep` |
 | URL sources of RPM specs | a `Source` or `Patch` is a URL | that URL |
+| `twine` 7.0.0 | publish mode publishes to a Python index | PyPI, into a private virtual environment |
+| npm 11.21.3 | publish mode needs a newer npm than the runner's (trusted publishing, `npm-stage`) | the npm registry, into a temporary folder |
 
 To make builds repeatable, pin what you can: commit lockfiles, pin `packageManager` with its hash
 (`pnpm@9.12.0+sha512.…`), give RPM builds an `image` with a fixed tag or digest, and install tools such as
@@ -42,7 +44,7 @@ nFPM or GoReleaser at a fixed version before the action runs.
 
 ## Permissions
 
-The action needs **no token** and reads no secrets. Uploading the workflow artifact uses the runner's own
+To detect and build, the action needs **no token** and reads no secrets. Uploading the workflow artifact uses the runner's own
 runtime credentials, not `GITHUB_TOKEN`. So the build job needs only:
 
 ```yaml
@@ -60,6 +62,10 @@ Check out without leaving the token on disk, so that build scripts cannot pick i
 
 If a build really needs a secret, for example a token for a private package registry, pass it as `env` of the
 action's step only. Every build script of every project in that step can read it, so prefer read-only tokens.
+
+Publish mode needs what its targets need, and nothing more: `contents: write` for a GitHub Release,
+`packages: write` for ghcr.io and GitHub Packages, `id-token: write` for trusted publishing. See
+[Publishing](Publishing.md#credentials).
 
 ## Pull requests
 
@@ -89,7 +95,26 @@ build scripts by using two jobs:
    repository's code, so its permissions and secrets are never seen by a build script.
 
 The complete workflow is in [Release on a tag with provenance](Workflow-Recipes.md#release-on-a-tag-with-provenance).
-The same pattern applies to pushing images and to publishing to package registries.
+The same pattern applies to pushing images and to publishing to package registries, which is what
+[publish mode](Publishing.md) is for: it reads only the downloaded files and runs none of the repository's code.
+
+## Publishing safely
+
+* **Prefer trusted publishing to tokens.** A registry that trusts the workflow file and environment needs no
+  stored secret, and the upload token it hands out expires within the hour. See
+  [Trusted publishing](Publishing.md#trusted-publishing).
+* **Use an environment.** `environment: release` on the publish job lets you require a reviewer before
+  anything goes out, restrict which branches and tags may deploy, and keep tokens as environment secrets.
+  Trusted publishers can require the environment too.
+* **Pull requests cannot publish.** Publish mode refuses `pull_request` and `pull_request_target` runs unless
+  `dry-run` is on.
+* **What was built is what goes out.** Every `SHA256SUMS` is checked before the first upload; one mismatch and
+  nothing is published.
+* **Each client sees only its own credential**, from a temporary config that is deleted afterwards, and every
+  token is masked in the log. See [How credentials are kept apart](Publishing.md#how-credentials-are-kept-apart).
+* **No surprises on re-runs.** A version that is already published is left alone, a release asset with other
+  content is a failure rather than a silent replacement, and a new GitHub release stays a draft until all its
+  files are uploaded.
 
 ## Pin what you run
 
@@ -141,6 +166,7 @@ build scripts are harmless: that is what review and the two-job pattern are for.
 * A PHP library's `vendor/` folder is moved next to the project folder while the library is archived, and
   moved back afterwards, also when archiving fails.
 * RPM builds in a container see the source folder read-only.
+* Publish mode reads the output folder and changes nothing in it.
 
 ## Reporting a vulnerability
 

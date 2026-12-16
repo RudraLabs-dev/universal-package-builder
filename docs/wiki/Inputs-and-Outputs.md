@@ -7,24 +7,39 @@ Every input is a string, as in all GitHub Actions. Lists take commas or new line
 
 | Input | Default | Used in mode | Summary |
 |---|---|---|---|
-| [`mode`](#mode) | `build` | both | `build` or `detect` |
-| [`path`](#path) | `.` | both | directory to scan |
-| [`project`](#project) | | both | only these project ids |
-| [`ecosystems`](#ecosystems) | `auto` | both | only these ecosystems |
-| [`exclude`](#exclude) | | both | directory globs to skip |
-| [`max-depth`](#max-depth) | `3` | both | how deep to scan |
+| [`mode`](#mode) | `build` | all | `build`, `detect` or `publish` |
+| [`path`](#path) | `.` | detect, build | directory to scan |
+| [`project`](#project) | | detect, build | only these project ids |
+| [`ecosystems`](#ecosystems) | `auto` | detect, build | only these ecosystems |
+| [`exclude`](#exclude) | | detect, build | directory globs to skip |
+| [`max-depth`](#max-depth) | `3` | detect, build | how deep to scan |
 | [`run-tests`](#run-tests) | `false` | build | run each project's tests |
-| [`setup-toolchains`](#setup-toolchains) | `true` | build | install the toolchains the projects ask for |
+| [`setup-toolchains`](#setup-toolchains) | `true` | build, publish | install the toolchains the projects (or the publish clients) need |
 | [`cache`](#cache) | `true` | build | Maven, Gradle, sbt and Go dependency caches |
-| [`output-dir`](#output-dir) | `_packages` | both | where packages are collected |
+| [`output-dir`](#output-dir) | `_packages` | all | where packages are collected, and read from to publish |
 | [`upload-artifacts`](#upload-artifacts) | `true` | build | upload the packages as a workflow artifact |
 | [`artifact-name`](#artifact-name) | `packages-<os>-<arch>[-<id>]` | build | artifact name |
 | [`retention-days`](#retention-days) | repository default | build | artifact retention |
-| [`fail-fast`](#fail-fast) | `true` | build | stop at the first failing project |
-| [`version`](#version) | the tag, on tag builds | both | version stamped into packages |
+| [`fail-fast`](#fail-fast) | `true` | build, publish | stop at the first failing project or upload |
+| [`version`](#version) | the tag, on tag builds | detect, build | version stamped into packages |
 | [`go-targets`](#go-targets) | the runner's platform | build | Go cross-compilation targets |
 | [`docker-save`](#docker-save) | `false` | build | also save images as `.tar` files |
-| [`config`](#config) | `.github/package-builder.json` | both | per-project configuration file |
+| [`config`](#config) | `.github/package-builder.json` | detect, build | per-project configuration file |
+| [`publish-to`](#publish-to) | | publish | where to publish: `npm`, `pypi`, `nuget`, `rubygems`, `images`, `helm`, `github-release` |
+| [`dry-run`](#dry-run) | `false` | publish | check everything, upload nothing |
+| [`skip-existing`](#skip-existing) | `true` | publish | leave versions that are already published alone |
+| [`github-token`](#github-token) | the job's `GITHUB_TOKEN` | publish | GitHub Releases, ghcr.io, GitHub Packages |
+| [`npm-registry`](#npm-registry) | `https://registry.npmjs.org/` | publish | npm registry |
+| [`npm-tag`](#npm-tag) | `latest`, or `next` for prereleases | publish | npm dist-tag |
+| [`npm-stage`](#npm-stage) | `false` | publish | `npm stage publish`: approve each version on npmjs.com |
+| [`pypi-url`](#pypi-url) | `https://upload.pypi.org/legacy/` | publish | Python package index upload URL |
+| [`nuget-source`](#nuget-source) | `https://api.nuget.org/v3/index.json` | publish | NuGet feed |
+| [`nuget-user`](#nuget-user) | | publish | nuget.org user, for trusted publishing |
+| [`rubygems-host`](#rubygems-host) | `https://rubygems.org` | publish | gem server |
+| [`image-prefix`](#image-prefix) | `ghcr.io/<owner>` | publish | registry and namespace for images |
+| [`image-tags`](#image-tags) | | publish | extra tags for every image |
+| [`chart-prefix`](#chart-prefix) | `ghcr.io/<owner>/charts` | publish | OCI registry and namespace for Helm charts |
+| [`release-tag`](#release-tag) | the pushed tag | publish | GitHub Release to upload to |
 
 ### mode
 
@@ -32,6 +47,9 @@ Every input is a string, as in all GitHub Actions. Lists take commas or new line
 * `detect`: scan only. Sets the [detection outputs](#detection-outputs), writes a summary table of the projects,
   and stops. No toolchain is installed and nothing is built, so the step takes a few seconds. Use it to feed a
   [matrix](Workflow-Recipes.md#monorepo-detect-once-fan-out).
+* `publish`: publish the packages found in [`output-dir`](#output-dir) to the targets of
+  [`publish-to`](#publish-to). The repository is not scanned and nothing is built: this is meant for a job that
+  downloaded the build's artifact. Sets the [publish outputs](#publish-outputs). See [Publishing](Publishing.md).
 
 Any other value fails the step.
 
@@ -100,7 +118,8 @@ The test command of each ecosystem is on the [Ecosystems](Ecosystems.md) page. A
 ### setup-toolchains
 
 `true` (default) runs the setup actions the [toolchain plan](Toolchains-and-Runners.md#how-the-plan-is-made)
-asks for. `false` runs none of them: every tool must already be on `PATH`, which is what you want on a
+asks for. In publish mode, the plan covers what the publish clients need instead, such as Python for
+`twine`; see [Clients and toolchains](Publishing.md#clients-and-toolchains). `false` runs none of them: every tool must already be on `PATH`, which is what you want on a
 provisioned self-hosted runner. A missing tool then fails its project with
 `required tool not found on PATH: <tool>`.
 
@@ -124,6 +143,10 @@ Where packages are collected, relative to the workspace: `<output-dir>/<ecosyste
   emptied at the start of a build. An existing folder without it is kept as it is, with a warning.
 * It is never scanned for projects.
 
+In publish mode it is where the packages are read from, sub-folders included, so it can hold several
+downloaded artifacts side by side. Every `SHA256SUMS` in it is checked first; see
+[Checksums](Publishing.md#checksums). Publish mode never deletes or changes anything in it.
+
 ### upload-artifacts
 
 `true` (default) uploads `output-dir` with `actions/upload-artifact` when at least one package was produced.
@@ -145,6 +168,9 @@ Days to keep the artifact. Empty means the repository's default (90 days unless 
 `true` (default) stops at the first project that fails: the remaining ones are reported as `not-run`. With
 `false` every project is attempted and all failures are reported together. Either way the step fails when any
 project failed.
+
+In publish mode the same holds for uploads: the first failed upload stops publishing, and the files left are
+reported as `not-run`. A GitHub release created by the run then stays a draft.
 
 ### version
 
@@ -180,11 +206,111 @@ Path of the JSON [configuration file](Configuration.md), relative to the workspa
 exists of `<path>/.github/package-builder.json` and `<path>/package-builder.json`. A file given here that does
 not exist, or any config file that is not valid JSON, fails the step.
 
+### publish-to
+
+Where to publish, comma separated. Required in publish mode.
+
+| Target | Publishes | Default destination |
+|---|---|---|
+| `npm` | npm tarballs | [`npm-registry`](#npm-registry) |
+| `pypi` | wheels and sdists | [`pypi-url`](#pypi-url) |
+| `nuget` | `.nupkg` files | [`nuget-source`](#nuget-source) |
+| `rubygems` | `.gem` files | [`rubygems-host`](#rubygems-host) |
+| `images` | image tarballs from [`docker-save`](#docker-save) | [`image-prefix`](#image-prefix) |
+| `helm` | chart `.tgz` files | [`chart-prefix`](#chart-prefix) |
+| `github-release` | every file except image tarballs | [`release-tag`](#release-tag) |
+
+They always run in the order of this table. An unknown target fails the step; a target with no file is a
+warning. See [What goes where](Publishing.md#what-goes-where).
+
+### dry-run
+
+`true` does everything but the uploads: checks the checksums and credentials, sets up the clients, runs
+`twine check` and `npm publish --dry-run`, looks up what is already published, and reports each package as
+`dry-run` or `exists`. It is the only way to run publish mode on a pull request. See
+[Dry runs and pull requests](Publishing.md#dry-runs-and-pull-requests).
+
+### skip-existing
+
+`true` (default) reports a version that is already published as `exists` and goes on, so a publish job can be
+re-run safely. `false` makes it a failure. A GitHub release asset with the same name but different content
+fails either way. How each registry is checked:
+[Versions that are already published](Publishing.md#versions-that-are-already-published).
+
+### github-token
+
+Token for GitHub Releases, and, when no other credential is set, for ghcr.io, npm on GitHub Packages and NuGet
+on GitHub Packages. Default: the job's `GITHUB_TOKEN`. Give the job `contents: write` for releases and
+`packages: write` for GitHub Packages and ghcr.io. Pass another token (a GitHub App token, say) only when the
+job's own cannot write there, for example to a package that belongs to another repository.
+
+### npm-registry
+
+The npm registry, for example `https://npm.pkg.github.com` for GitHub Packages. Default:
+`https://registry.npmjs.org/`. The token in `NODE_AUTH_TOKEN` or `NPM_TOKEN` is written for this registry only.
+A package whose `publishConfig.registry` names another registry fails.
+
+### npm-tag
+
+The dist-tag for every npm package of the step. Default: `publishConfig.tag` of the package, else `next` for a
+prerelease version and `latest` otherwise. Set it (`npm-tag: v1`) to publish a fix for an older major
+without moving `latest`. See [npm dist-tags](Publishing.md#npm-dist-tags-and-staged-publishing).
+
+### npm-stage
+
+`true` publishes with `npm stage publish`: npmjs.com holds each version until a maintainer approves it, and the
+result is `staged`. Needs npm 11.15.0 or newer, which the action installs for the step when the runner's npm
+is older.
+
+### pypi-url
+
+Upload URL of the Python package index. Default: `https://upload.pypi.org/legacy/`. TestPyPI:
+`https://test.pypi.org/legacy/`. Any index that takes `twine upload` works, for example a private one. Trusted
+publishing works with every index that implements PyPI's OIDC API.
+
+### nuget-source
+
+The NuGet feed to push to. Default: `https://api.nuget.org/v3/index.json`. GitHub Packages:
+`https://nuget.pkg.github.com/<OWNER>/index.json`. A path that is not a URL is a local folder feed; it needs no
+credential.
+
+### nuget-user
+
+The nuget.org user (profile name, not email) that owns the trusted publishing policy. With it, and the job
+having `id-token: write`, nuget.org is used without `NUGET_API_KEY`. See
+[Trusted publishing](Publishing.md#trusted-publishing).
+
+### rubygems-host
+
+The gem server to push to. Default: `https://rubygems.org`.
+
+### image-prefix
+
+Registry and namespace the images are pushed under: `docker.io/acme`, `ghcr.io/acme`,
+`123456789012.dkr.ecr.eu-west-1.amazonaws.com/team`. Default: `ghcr.io/<owner>`, the owner lowercased. Each
+image is pushed as `<image-prefix>/<last part of its name>:<tag>`. See [images](Publishing.md#images).
+
+### image-tags
+
+Extra tags for every pushed image, comma separated, for example `latest` or `latest, stable`. The tags the
+image was saved with are always pushed.
+
+### chart-prefix
+
+OCI registry and namespace for Helm charts, with or without `oci://`. Default: `ghcr.io/<owner>/charts`. A
+chart ends up as `oci://<chart-prefix>/<name>:<version>`. See [helm](Publishing.md#helm).
+
+### release-tag
+
+Tag of the GitHub Release to upload to. Default: the pushed tag, on a tag build. Set it to publish from a
+branch or a `workflow_dispatch` run. The tag must exist; the release is created when it does not. See
+[GitHub Releases](Publishing.md#github-releases).
+
 ## Outputs
 
 ### Detection outputs
 
-Set in both modes.
+Set in `detect` and `build` mode.
 
 | Output | Example | Description |
 |---|---|---|
@@ -229,14 +355,25 @@ Set in `build` mode.
 | `docker-images` | `acme:1.2.3` | Images built locally, one reference per line. |
 | `failed` | `node:web,go:.` | Ids of the projects that failed, comma separated. Empty when all succeeded. |
 
+### Publish outputs
+
+Set in `publish` mode.
+
+| Output | Example | Description |
+|---|---|---|
+| `published` | `[{"target":"npm","file":"node/web-2.4.0.tgz","name":"web","version":"2.4.0","destination":"https://registry.npmjs.org/","status":"published","detail":"","url":"https://www.npmjs.com/package/web/v/2.4.0"}]` | One entry per file and target. `status` is `published`, `staged`, `exists`, `dry-run`, `skipped`, `failed` or `not-run`; see [Results](Publishing.md#results). |
+| `release-url` | `https://github.com/acme/web/releases/tag/v2.4.0` | The GitHub release, when `github-release` ran. |
+
 ## Logs and the job summary
 
-* **Log.** One collapsible group per project, named `📦 <id> — <ecosystem> (<name>@<version>)`. Every command is
-  printed as `$ command` before it runs, with its working directory when that is not the project's. JavaScript
-  steps are printed as `▶ <phase>: <name>`. Errors and warnings are annotations, so they also show on the run page.
+* **Log.** One collapsible group per project, named `📦 <id> — <ecosystem> (<name>@<version>)`, and in publish
+  mode one per target, named `🚀 <registry> → <destination>`. Every command is printed as `$ command` before it
+  runs, with its working directory when that is not the project's. JavaScript steps are printed as
+  `▶ <phase>: <name>`. Errors and warnings are annotations, so they also show on the run page.
 * **Summary.** A header table (runner OS/arch and hosting, trigger and ref, mode, tools found on `PATH`) and,
   in build mode, one row per project with its status (`success`, `failed`, `skipped`, `not-run`), the reason or
-  error, the package files with sizes, and the time taken. In detect mode, a table of the detected projects.
+  error, the package files with sizes, and the time taken. In detect mode, a table of the detected projects. In
+  publish mode, a table of every package with its destination and result.
 
 ## Environment variables
 
@@ -245,6 +382,7 @@ Set in `build` mode.
 | `PACKAGE_VERSION` | set for every build command | the resolved [version](#version), when there is one |
 | `UPB_DEBUG` | read | prints stack traces of internal errors; `[debug]` lines when run locally |
 | `UPB_JSON` | read | in `detect` mode, also prints the detection result as JSON on stdout |
-| `RUNNER_TEMP` | read | where the private Python build environment is created |
+| `RUNNER_TEMP` | read | where the private Python build environment, and in publish mode the `twine` environment and temporary credentials, are created |
+| `NODE_AUTH_TOKEN`, `NPM_TOKEN`, `PYPI_TOKEN`, `PYPI_API_TOKEN`, `TWINE_USERNAME`, `TWINE_PASSWORD`, `NUGET_API_KEY`, `GEM_HOST_API_KEY`, `RUBYGEMS_API_KEY`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | read in publish mode | registry credentials; see [Credentials](Publishing.md#credentials) |
 
 Set `UPB_DEBUG: 1` in the step's `env:` to use it in a workflow.

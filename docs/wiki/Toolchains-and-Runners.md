@@ -29,6 +29,10 @@ nothing is installed. Each project then uses what is on `PATH`.
 > Version files are searched from the project folder up to [`path`](Inputs-and-Outputs.md#path), not
 > beyond. With `path: services/api`, an `.nvmrc` at the repository root is not seen.
 
+In publish mode the plan comes from the package files instead, and covers only what the publish clients
+need: Python for `twine`, a newer Node.js for npm trusted publishing, and .NET, Ruby or Helm when they are
+missing. See [Clients and toolchains](Publishing.md#clients-and-toolchains).
+
 ## Toolchains
 
 The **key** is the name used in the configuration's `toolchain` object.
