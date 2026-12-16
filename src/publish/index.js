@@ -22,6 +22,11 @@ function withSlash(url) {
   return url.endsWith('/') ? url : `${url}/`;
 }
 
+/** A folder feed is made absolute: the clients run outside the workspace. URLs stay as they are. */
+function feedPath(env, src) {
+  return /^[a-z][a-z0-9+.-]+:\/\//i.test(src) ? src : path.resolve(env.workspace, src);
+}
+
 function readPublishInputs(env) {
   return {
     outputDir: path.resolve(env.workspace, gha.input('output-dir', '_packages')),
@@ -34,7 +39,7 @@ function readPublishInputs(env) {
     npmTag: gha.input('npm-tag', ''),
     npmStage: gha.boolInput('npm-stage', false),
     pypiUrl: gha.input('pypi-url', 'https://upload.pypi.org/legacy/'),
-    nugetSource: gha.input('nuget-source', 'https://api.nuget.org/v3/index.json'),
+    nugetSource: feedPath(env, gha.input('nuget-source', 'https://api.nuget.org/v3/index.json')),
     nugetUser: gha.input('nuget-user', ''),
     rubygemsHost: gha.input('rubygems-host', 'https://rubygems.org').replace(/\/+$/, ''),
     imagePrefix: gha.input('image-prefix', ''),

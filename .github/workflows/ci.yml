@@ -103,7 +103,9 @@ jobs:
         run: |
           set -euo pipefail
           cfg="$RUNNER_TEMP/verdaccio"
-          mkdir -p "$cfg" "$RUNNER_TEMP/pypi" "$RUNNER_TEMP/nuget-feed"
+          # The NuGet feed is a folder in the workspace, named relative to it: an empty folder is a
+          # flat feed, which overwrites on push, so the second run checks that it is looked in first.
+          mkdir -p "$cfg" "$RUNNER_TEMP/pypi" _nuget-feed
           # No uplink: the registry holds only what this job publishes.
           cat > "$cfg/config.yaml" <<'EOF'
           storage: /verdaccio/storage/data
@@ -153,7 +155,7 @@ jobs:
           dry-run: ${{ env.DRY_RUN }}
           npm-registry: http://127.0.0.1:4873/
           pypi-url: http://127.0.0.1:8090/
-          nuget-source: ${{ runner.temp }}/nuget-feed
+          nuget-source: _nuget-feed
           rubygems-host: http://127.0.0.1:9292
           image-prefix: localhost:5000/e2e
           image-tags: latest
@@ -182,7 +184,7 @@ jobs:
           "$RUNNER_TEMP/pypiserver/bin/pip" download --quiet --disable-pip-version-check --no-deps --no-cache-dir --index-url http://127.0.0.1:8090/simple/ --dest "$d/pypi" "hello-py==$v"
           cmp "$d/pypi/hello_py-$v-py3-none-any.whl" "$(built "hello_py-$v-py3-none-any.whl")"
           v=$(ver nuget Demo.HelloDotnet)
-          find "$RUNNER_TEMP/nuget-feed" -iname "demo.hellodotnet.$v.nupkg" | grep .
+          cmp "$(find _nuget-feed -iname "demo.hellodotnet.$v.nupkg" | grep .)" "$(built "Demo.HelloDotnet.$v.nupkg")"
           v=$(ver rubygems hello_gem)
           curl -fsS --create-dirs -o "$d/hello_gem.gem" "http://127.0.0.1:9292/gems/hello_gem-$v.gem"
           cmp "$d/hello_gem.gem" "$(built "hello_gem-$v.gem")"
@@ -192,6 +194,7 @@ jobs:
             echo "registry has $ref"
           done
           v=$(ver helm hello-chart)
+          mkdir -p "$d/helm"
           helm pull oci://localhost:5000/charts/hello-chart --version "$v" --plain-http -d "$d/helm"
           cmp "$d/helm/hello-chart-$v.tgz" "$(built "hello-chart-$v.tgz")"
 
@@ -204,7 +207,7 @@ jobs:
           publish-to: npm, pypi, nuget, rubygems, images, helm
           npm-registry: http://127.0.0.1:4873/
           pypi-url: http://127.0.0.1:8090/
-          nuget-source: ${{ runner.temp }}/nuget-feed
+          nuget-source: _nuget-feed
           rubygems-host: http://127.0.0.1:9292
           image-prefix: localhost:5000/e2e
           image-tags: latest

@@ -248,7 +248,7 @@ version that is already there is reported as `exists` and left alone. With `fals
 |---|---|
 | `npm` | `npm view <name> versions` before publishing; npm's own "cannot publish over" answer |
 | `pypi` | on pypi.org and test.pypi.org, `twine upload --skip-existing`; on other indexes, the index's answer (HTTP 409, or 400 with "already exists") |
-| `nuget` | `dotnet nuget push --skip-duplicate` and the feed's answer |
+| `nuget` | `dotnet nuget push --skip-duplicate` and the feed's answer; a folder feed is looked in first, because a flat folder ignores `--skip-duplicate` and overwrites |
 | `rubygems` | the host's version list (`/api/v1/versions/<gem>.json`), then the "Repushing of gem versions is not allowed" answer |
 | `helm` | `helm show chart` for the version before pushing |
 | `github-release` | an asset of the same name, compared by its SHA-256 digest |

@@ -12,7 +12,7 @@ const P = require('./helpers/packages');
 const mock = require('./helpers/mock-server');
 const files = require('../src/publish/files');
 const oidc = require('../src/publish/oidc');
-const { publishAll, planPublish } = require('../src/publish');
+const { publishAll, planPublish, readPublishInputs } = require('../src/publish');
 const { cleanEnv, redact, addSecret } = require('../src/publish/run');
 const { compare } = require('../src/util/versions');
 
@@ -164,6 +164,18 @@ test('publish: publish-to is checked and pull request events are refused', async
     await assert.rejects(publishAll({ env: ghEnv(ws), inputs: inputs(path.join(ws, 'nope'), { targets: ['npm'] }) }), /output-dir 'nope' does not exist/);
     await assert.rejects(publishAll({ env: ghEnv(ws), inputs: inputs(out, { targets: ['pypi'] }) }), /nothing to publish: _packages has no file for pypi/);
   });
+});
+
+test('publish inputs: a folder feed is made absolute, URLs stay; NuGet versions are normalized', async () => {
+  const ws = tmp();
+  const feed = (v) => withEnv({ INPUT_NUGET_SOURCE: v }, async () => readPublishInputs({ workspace: ws }).nugetSource);
+  assert.equal(await feed('feeds/nuget'), path.join(ws, 'feeds', 'nuget'));
+  assert.equal(await feed(''), 'https://api.nuget.org/v3/index.json');
+  for (const url of ['https://nuget.pkg.github.com/o/index.json', 'file:///srv/feed']) assert.equal(await feed(url), url);
+  const T = require('../src/publish/targets');
+  const cases = { '1.0': '1.0.0', '1.0.0.0': '1.0.0', '1.2.3.4': '1.2.3.4', '01.2.3-Beta.1+abc': '1.2.3-Beta.1', '2.0.0-rc-1': '2.0.0-rc-1' };
+  for (const [v, want] of Object.entries(cases)) assert.equal(T.nugetVersion(v), want, v);
+  assert.equal(T.inFolderFeed(path.join(ws, 'missing'), 'A', '1.0.0'), null);
 });
 
 // ------------------------------------------------------------------ OIDC
@@ -466,6 +478,31 @@ test('nuget and rubygems: API keys, GitHub Packages, trusted publishing and dupl
       const c = calls(log);
       assert.ok(c.find((x) => x.tool === 'dotnet').args.join(' ').includes('--api-key gh-token'));
       assert.equal(c.find((x) => x.tool === 'gem').values.GEM_HOST_API_KEY, 'rubygems-minted-key');
+    });
+
+    // a folder feed needs no key, and is looked in first: a flat folder ignores --skip-duplicate
+    const feed = path.join(ws, 'feed');
+    for (const [skipExisting, want] of [[true, 'published'], [true, 'exists'], [false, 'failed']]) {
+      log = path.join(tmp(), 'log');
+      await withEnv({ ...base, FAKE_LOG: log }, async () => {
+        const { results } = await publishAll({ env: ghEnv(ws), inputs: inputs(out, { targets: ['nuget'], nugetSource: feed, skipExisting }) });
+        assert.equal(results[0].status, want);
+        const pushes = calls(log).filter((x) => x.tool === 'dotnet');
+        if (want === 'published') assert.deepEqual(pushes.map((x) => x.args.slice(3)), [['--source', feed, '--skip-duplicate']]);
+        else assert.deepEqual(pushes, []);
+        if (want === 'failed') assert.equal(results[0].detail, `Demo.Lib 2.0.0 is already in ${feed}`);
+      });
+    }
+    assert.ok(fs.existsSync(path.join(feed, 'Demo.Lib.2.0.0.nupkg')));
+    // the hierarchical layout (lower case, normalized version) is found too, dry run included
+    const tree = path.join(ws, 'tree');
+    fs.mkdirSync(path.join(tree, 'demo.lib', '2.0.0'), { recursive: true });
+    fs.writeFileSync(path.join(tree, 'demo.lib', '2.0.0', 'demo.lib.2.0.0.nupkg'), 'x');
+    await withEnv({ ...base, FAKE_LOG: path.join(tmp(), 'log') }, async () => {
+      for (const dryRun of [false, true]) {
+        const { results } = await publishAll({ env: ghEnv(ws), inputs: inputs(out, { targets: ['nuget'], nugetSource: `file://${tree}`, dryRun }) });
+        assert.equal(results[0].status, 'exists');
+      }
     });
 
     // nuget.org without a key or a nuget-user is an error that says what to set

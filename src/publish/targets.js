@@ -209,6 +209,40 @@ const pypi = {
 // ------------------------------------------------------------------ NuGet
 
 const isNugetOrg = (src) => /(^|\.)nuget\.org$/.test(hostOf(src));
+const isRemoteFeed = (src) => /^https?:/i.test(src);
+
+/** NuGet's normalized form of a version: 1.0 -> 1.0.0, 1.0.0.0 -> 1.0.0, no build metadata. */
+function nugetVersion(v) {
+  const [core, ...pre] = String(v).split('+')[0].split('-');
+  const parts = core.split('.').map((x) => (/^\d+$/.test(x) ? String(Number(x)) : x));
+  while (parts.length < 3) parts.push('0');
+  if (parts.length === 4 && parts[3] === '0') parts.pop();
+  return [parts.join('.'), ...pre].join('-');
+}
+
+/**
+ * The file of a package version in a folder feed, or null: flat (`<Id>.<version>.nupkg`, what
+ * `nuget push` writes into an empty or flat folder) or hierarchical (`<id>/<version>/<id>.<version>.nupkg`).
+ * A flat folder overwrites on push and ignores --skip-duplicate, so this is looked up first.
+ */
+function inFolderFeed(src, id, version) {
+  const root = /^file:/i.test(src) ? require('url').fileURLToPath(src) : src;
+  let entries;
+  try {
+    entries = fs.readdirSync(root);
+  } catch {
+    return null;
+  }
+  const lid = id.toLowerCase();
+  for (const v of new Set([version, nugetVersion(version)].map((x) => x.toLowerCase()))) {
+    const want = `${lid}.${v}.nupkg`;
+    const flat = entries.find((e) => e.toLowerCase() === want);
+    if (flat) return path.join(root, flat);
+    const nested = path.join(root, lid, v, want);
+    if (fs.existsSync(nested)) return nested;
+  }
+  return null;
+}
 
 const nuget = {
   id: 'nuget',
@@ -221,7 +255,7 @@ const nuget = {
     if (t) return { kind: 'token', from: t.name, value: t.value };
     if (hostOf(src) === 'nuget.pkg.github.com' && ctx.inputs.githubToken) return { kind: 'token', from: 'github-token', value: ctx.inputs.githubToken };
     if (isNugetOrg(src) && ctx.inputs.nugetUser && oidc.available()) return { kind: 'oidc', from: `trusted publishing (OIDC) as ${ctx.inputs.nugetUser}` };
-    if (!/^https?:/i.test(src)) return { kind: 'local', from: 'local feed' };
+    if (!isRemoteFeed(src)) return { kind: 'local', from: 'local feed' };
     return { kind: 'none' };
   },
   async prepare(ctx) {
@@ -238,12 +272,15 @@ const nuget = {
     return { dotnet, key, env: cleanEnv({ DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1' }) };
   },
   async publish(item, st, ctx) {
+    const { name, version } = item.info;
+    if (!isRemoteFeed(ctx.inputs.nugetSource) && name && version && inFolderFeed(ctx.inputs.nugetSource, name, version)) {
+      return ctx.skipExisting ? ok('exists') : failed(`${name} ${version} is already in ${ctx.inputs.nugetSource}`);
+    }
     if (ctx.dryRun) return ok('dry-run');
     const args = ['nuget', 'push', item.abs, '--source', ctx.inputs.nugetSource, ...(st.key ? ['--api-key', st.key] : []), ...(ctx.skipExisting ? ['--skip-duplicate'] : [])];
     const r = await run(st.dotnet, args, { cwd: ctx.tmp, env: st.env });
     if (!r.ok) return /\b409\b|already exists/i.test(r.output) ? failed(`${item.info.name} ${item.info.version} is already on the feed`) : failed(tail(r));
     if (/\b409\b|already exists|Conflict/i.test(r.output)) return ok('exists');
-    const { name, version } = item.info;
     return ok('published', { url: isNugetOrg(ctx.inputs.nugetSource) && name ? `https://www.nuget.org/packages/${name}/${version}` : '' });
   },
 };
@@ -438,4 +475,4 @@ const helm = {
   },
 };
 
-module.exports = { npm, pypi, nuget, rubygems, images, helm, registryHost, nerfDart, splitRef, isPrerelease, NPM_PIN, TWINE_PIN };
+module.exports = { npm, pypi, nuget, rubygems, images, helm, registryHost, nerfDart, splitRef, isPrerelease, nugetVersion, inFolderFeed, NPM_PIN, TWINE_PIN };

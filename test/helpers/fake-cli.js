@@ -97,6 +97,12 @@ if (name === 'npm' || name === 'npm-cli') {
   } else fail(`fake python: unexpected ${args.join(' ')}`);
 } else if (name === 'dotnet') {
   log();
+  // A folder feed: like `nuget push` into an empty or flat folder, copy the package in, overwriting.
+  const source = args[args.indexOf('--source') + 1];
+  if (!/^https?:/.test(source)) {
+    fs.mkdirSync(source, { recursive: true });
+    fs.copyFileSync(args[2], path.join(source, path.basename(args[2])));
+  }
   if (env.FAKE_NUGET_CONFLICT) out("warn : Conflict (409): The feed already contains 'Demo.Lib 2.0.0'.");
   else out('info : Your package was pushed.');
 } else if (name === 'gem') {

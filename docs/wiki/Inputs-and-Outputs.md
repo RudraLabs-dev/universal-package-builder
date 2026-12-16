@@ -271,8 +271,8 @@ publishing works with every index that implements PyPI's OIDC API.
 ### nuget-source
 
 The NuGet feed to push to. Default: `https://api.nuget.org/v3/index.json`. GitHub Packages:
-`https://nuget.pkg.github.com/<OWNER>/index.json`. A path that is not a URL is a local folder feed; it needs no
-credential.
+`https://nuget.pkg.github.com/<OWNER>/index.json`. A path that is not a URL is a local folder feed, relative to
+the workspace; it needs no credential.
 
 ### nuget-user
 
