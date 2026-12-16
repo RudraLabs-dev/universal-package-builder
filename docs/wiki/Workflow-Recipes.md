@@ -1,0 +1,371 @@
+# Workflow recipes
+
+Complete workflows to copy. They use readable tags (`@v7`, `@v1`); see [Security](Security.md#pin-what-you-run)
+for pinning them to commit SHAs. Ready-to-copy, SHA-pinned versions of the first three live in
+[`examples/`](https://github.com/RudraLabs-dev/universal-package-builder/tree/main/examples).
+
+* [One job for the whole repository](#one-job-for-the-whole-repository)
+* [Monorepo: detect once, fan out](#monorepo-detect-once-fan-out)
+* [Release on a tag with provenance](#release-on-a-tag-with-provenance)
+* [The same project on Linux, Windows and macOS](#the-same-project-on-linux-windows-and-macos)
+* [Go binaries for several platforms](#go-binaries-for-several-platforms)
+* [Push container images to GitHub Container Registry](#push-container-images-to-github-container-registry)
+* [Self-hosted runners](#self-hosted-runners)
+* [Cache npm and pip downloads](#cache-npm-and-pip-downloads)
+* [Pull requests from forks](#pull-requests-from-forks)
+* [Run only when relevant files change](#run-only-when-relevant-files-change)
+
+## One job for the whole repository
+
+The simplest setup. Good for single-project repositories and small polyglot ones whose projects all build
+on Linux.
+
+```yaml
+name: Packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          run-tests: true
+```
+
+In one job, each toolchain is set up once. If two projects pin different versions of the same toolchain,
+the job gets the highest Node.js, Java and Go version, the first one of the others, and every .NET SDK
+asked for ([details](Toolchains-and-Runners.md#several-projects-in-one-job)). When that is not good enough,
+use the next recipe.
+
+## Monorepo: detect once, fan out
+
+`mode: detect` scans the repository without setting up or building anything, and returns a matrix with one
+entry per project, including the runner the project needs. Each project then builds in its own job.
+
+```yaml
+name: Packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.scan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: scan
+        uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          mode: detect
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.matrix != '[]'
+    name: ${{ matrix.id }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.matrix) }}
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          project: ${{ matrix.id }}
+          run-tests: true
+```
+
+What the matrix contains:
+
+```json
+[
+  { "id": "node:web",             "ecosystem": "node",   "path": "web",           "name": "web",       "runs-on": "ubuntu-latest" },
+  { "id": "python:tools/cli",     "ecosystem": "python", "path": "tools/cli",     "name": "acme-cli",  "runs-on": "ubuntu-latest" },
+  { "id": "dotnet:src/LegacyApp", "ecosystem": "dotnet", "path": "src/LegacyApp", "name": "LegacyApp", "runs-on": "windows-latest" }
+]
+```
+
+Notes:
+
+* The `if:` guard matters: GitHub fails a workflow whose matrix is empty.
+* Projects skipped in the [config file](Configuration.md) are left out of the matrix.
+* `runs-on` comes from the ecosystem (`ubuntu-latest` whenever Linux can build it), from the project
+  (`.NET Framework` targets go to `windows-latest`) or from `"runs-on"` in the config file.
+* Each job uploads its own artifact, `packages-<os>-<arch>-<project id>`, so names never collide.
+
+To gather every package in a later job, download all those artifacts into one folder. Every artifact has its
+own `SHA256SUMS`, so write a combined one:
+
+```yaml
+  collect:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+      - name: Combined checksums
+        working-directory: packages
+        run: |
+          rm -f SHA256SUMS
+          find . -type f ! -name '.*' -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
+```
+
+## Release on a tag with provenance
+
+On a `v1.2.3` tag, build everything with `1.2.3` as the version, attest SLSA build provenance for every
+package, and attach the packages to a GitHub release.
+
+The work is split in two jobs on purpose. The **build** job runs your build scripts and your dependencies'
+install scripts, so it gets no write permission and no secrets. The **release** job never runs your code: it
+only downloads the finished packages, signs and uploads them.
+
+```yaml
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.pkg.outputs.artifact-name }}
+      count: ${{ steps.pkg.outputs.count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: pkg
+        uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          run-tests: true
+          go-targets: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+
+  release:
+    needs: build
+    if: needs.build.outputs.count != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # create the release and upload the assets
+      id-token: write        # sign the provenance
+      attestations: write    # store the provenance
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: packages
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: packages/SHA256SUMS
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          find packages -type f ! -name '.*' -print0 | xargs -0 gh release upload "$TAG" --clobber
+```
+
+What the version does: on a tag build, the tag without its leading `v` becomes the [`version`](Inputs-and-Outputs.md#version).
+It is stamped into Docker image tags, Helm charts, nFPM packages, NuGet packages and Go binaries
+(`-X main.version`), and every build command sees it as `PACKAGE_VERSION`. Versions that come from your
+manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, …) are not rewritten: keep them in step with the tag.
+
+Anyone can then check a downloaded package:
+
+```bash
+gh attestation verify web-app-2.4.0.tgz --repo OWNER/REPO
+```
+
+Release assets are named after the file, without the ecosystem folder. If two ecosystems produce files with
+the same name (a Go and a Rust binary both called `cli`, say), rename one in its build or
+[artifacts](Configuration.md#common-keys) configuration.
+
+## The same project on Linux, Windows and macOS
+
+```yaml
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          path: cli
+          run-tests: true
+```
+
+The artifact name already contains the OS and the architecture (`packages-windows-x64`, `packages-macos-arm64`),
+so the jobs do not collide. A project whose ecosystem cannot build on the runner's OS (a `Dockerfile` on
+Windows, say) is reported as skipped, with the runner it needs.
+
+Free GitHub accounts get only five concurrent macOS jobs, and macOS runners are the ones most often short of
+capacity. Keep macOS work in as few jobs as you can.
+
+## Go binaries for several platforms
+
+```yaml
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          go-targets: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+```
+
+Every `package main` of every Go module is built for every target and named `<binary>_<goos>_<goarch>`
+(`.exe` on Windows). Targets other than the runner's own are built with `CGO_ENABLED=0`. When `go-targets`
+is set, plain `go build` is used even for projects with a GoReleaser configuration.
+
+## Push container images to GitHub Container Registry
+
+Build and test without any credentials; push from a job that only loads the saved images.
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.pkg.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: pkg
+        uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          docker-save: true          # images also land in _packages/docker/*.tar
+
+  push-images:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: packages
+      - name: Push to ghcr.io
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          owner=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
+          for tar in packages/docker/*.tar; do
+            ref=$(docker load -i "$tar" | sed -n 's/^Loaded image: //p')
+            docker tag "$ref" "ghcr.io/$owner/$ref"
+            docker push "ghcr.io/$owner/$ref"
+          done
+```
+
+Images are named after the repository (plus the folder for a `Dockerfile` that is not at the root) and
+tagged with the version, or the short commit SHA on branch builds. See [docker](Ecosystems.md#docker).
+For multi-platform images, use `docker/build-push-action` instead: the action builds for the runner's
+platform only.
+
+## Self-hosted runners
+
+```yaml
+jobs:
+  package:
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: RudraLabs-dev/universal-package-builder@v1
+        with:
+          setup-toolchains: false
+```
+
+With `setup-toolchains: false` no setup action runs: every tool must already be on `PATH`. The job summary
+lists the tools the action found. A project whose tools are missing fails with
+`required tool not found on PATH: …`, and the other projects still build when `fail-fast: false`.
+
+The action itself needs Node.js 18 or newer on `PATH`. Without it, it installs Node.js 22 with
+`actions/setup-node`, which needs network access.
+
+In the matrix pattern, `"runs-on"` in the [config file](Configuration.md) can send a project to a
+self-hosted label, for example `"runs-on": "gpu-builder"`. It takes one label.
+
+## Cache npm and pip downloads
+
+The action caches Maven, Gradle, sbt and Go dependencies itself (input `cache`). For other ecosystems, add
+`actions/cache` before the action:
+
+```yaml
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/pip
+          key: deps-${{ runner.os }}-${{ hashFiles('**/package-lock.json', '**/pyproject.toml') }}
+          restore-keys: deps-${{ runner.os }}-
+      - uses: RudraLabs-dev/universal-package-builder@v1
+```
+
+Use the cache folder of your package manager: `~/.local/share/pnpm/store` for pnpm, `~/.cache/yarn` for
+Yarn classic, `~/.yarn/berry/cache` for Yarn Berry, `~/.bun/install/cache` for Bun, `~/.cargo/registry` for Cargo.
+
+## Pull requests from forks
+
+Plain `on: pull_request` is safe for forks: GitHub runs them with a read-only token and no secrets, and that
+is all the action needs.
+
+Do **not** build pull request code from `pull_request_target` or `workflow_run` workflows, which run with
+your repository's secrets and write token. The action runs the build scripts of whatever it checks out. See
+[Security](Security.md).
+
+## Run only when relevant files change
+
+Use the workflow's own path filters:
+
+```yaml
+on:
+  push:
+    branches: [main]
+    paths: ['services/**', '.github/workflows/packages.yml']
+  pull_request:
+    paths: ['services/**', '.github/workflows/packages.yml']
+```
+
+To build only the projects a change touches, compute the ids in an earlier step (from the `projects` output
+of a `mode: detect` step and a changed-files list) and pass them to `project:`.

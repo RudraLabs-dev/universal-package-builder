@@ -1,0 +1,41 @@
+# Publishes docs/wiki/ to the repository's GitHub wiki. The pages are reviewed like code:
+# change them in a pull request, and this workflow updates the wiki once the change is on main.
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/wiki/**'
+      - 'scripts/wiki-sync.js'
+      - '.github/workflows/wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'RudraLabs-dev/universal-package-builder'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to the wiki repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check links, anchors and coverage
+        run: node --test test/wiki.test.js
+
+      - name: Publish the pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WIKI_URL: ${{ github.server_url }}/${{ github.repository }}.wiki.git
+        run: |
+          gh auth setup-git
+          node scripts/wiki-sync.js

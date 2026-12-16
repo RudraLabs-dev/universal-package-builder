@@ -12,6 +12,14 @@ npm tarballs, wheels, jars, crates, NuGet packages, gems, deb/rpm/apk, Helm char
 That is the whole workflow for most repositories. Packages land in `_packages/<ecosystem>/` with a
 `SHA256SUMS` file, are uploaded as a workflow artifact, and a summary table is written to the job page.
 
+📖 **The [wiki](https://github.com/RudraLabs-dev/universal-package-builder/wiki) is the full manual:**
+[getting started](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Getting-Started),
+[workflow recipes](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Workflow-Recipes),
+the exact commands [per ecosystem](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Ecosystems),
+[toolchains and runners](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Toolchains-and-Runners),
+[security](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Security) and
+[troubleshooting](https://github.com/RudraLabs-dev/universal-package-builder/wiki/Troubleshooting).
+
 ---
 
 ## What "understands the environment" means
@@ -111,8 +119,9 @@ jobs:
 
 ### 3. Release with SLSA provenance
 
-See [`examples/release.yml`](examples/release.yml): tag build, cross-compiled Go binaries,
-`actions/attest-build-provenance` over `SHA256SUMS`, and upload to a GitHub Release.
+See [`examples/release.yml`](examples/release.yml): a read-only build job (tag version, cross-compiled
+Go binaries), then a release job that downloads the packages, runs `actions/attest-build-provenance` over
+`SHA256SUMS` and uploads them to a GitHub Release. The release job never runs the repository's code.
 
 ## Versions
 
@@ -264,6 +273,10 @@ Add a fixture under `test/fixtures/`, extend `test/detect.test.js`, and the CI d
 ```bash
 node --test test/*.test.js
 ```
+
+The wiki is written in [`docs/wiki/`](docs/wiki/) and reviewed like code. `test/wiki.test.js` checks its
+links, anchors and coverage (every input, output and ecosystem), and
+[`.github/workflows/wiki.yml`](.github/workflows/wiki.yml) publishes it to the GitHub wiki when it changes on `main`.
 
 CI (`.github/workflows/ci.yml`) runs unit tests on Linux, Windows and macOS, then uses the action on itself:
 detect over `test/fixtures`, one e2e job per detected project, a Windows subset, one macOS job (unit tests
