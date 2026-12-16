@@ -14,15 +14,19 @@ test('discovers every fixture ecosystem', () => {
   assert.deepEqual(warnings, []);
   const ids = projects.map((p) => p.id).sort();
   assert.deepEqual(ids, [
+    'autotools:autotools-lib',
     'autotools:detect-only/autotools-lib',
     'cmake:cmake-cpack',
+    'dart:dart-cli',
     'dart:detect-only/dart-cli',
     'dart:detect-only/flutter-app',
+    'dart:flutter-web',
     'debian:debian-pkg',
     'docker:docker-app',
     'dotnet:detect-only/dotnet-sln',
     'dotnet:dotnet-lib',
     'elixir:detect-only/elixir-lib',
+    'elixir:elixir-lib',
     'go:go-cli',
     'gradle:gradle-app',
     'helm:helm-chart',
@@ -38,7 +42,9 @@ test('discovers every fixture ecosystem', () => {
     'ruby:ruby-gem',
     'rust:rust-cli',
     'sbt:detect-only/sbt-app',
+    'sbt:sbt-app',
     'swift:detect-only/swift-cli',
+    'swift:swift-cli',
   ]);
 });
 
@@ -104,3 +110,4 @@ test('exclude, ecosystem filter and config overrides', () => {
   assert.equal(g.runsOn, 'macos-latest');
   assert.equal(g.toolchain.go, '1.23');
 });
+

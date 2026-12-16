@@ -21,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS runs them in the macos job below.
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,15 +84,12 @@ jobs:
       matrix:
         include:
           - { fixture: node-npm, os: windows-latest, expect: 1 }
-          - { fixture: node-npm, os: macos-latest, expect: 1 }
           - { fixture: python-lib, os: windows-latest, expect: 2 }
           - { fixture: maven-app, os: windows-latest, expect: 1 }
-          - { fixture: gradle-app, os: macos-latest, expect: 1 }
           - { fixture: go-cli, os: windows-latest, expect: 1 }
           - { fixture: rust-cli, os: windows-latest, expect: 2 }
-          - { fixture: rust-cli, os: macos-latest, expect: 2 }
           - { fixture: dotnet-lib, os: windows-latest, expect: 1 }
-          - { fixture: cmake-cpack, os: macos-latest, expect: 1 }
+          - { fixture: elixir-lib, os: windows-latest, expect: 2 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,6 +108,33 @@ jobs:
           COUNT: ${{ steps.build.outputs.count }}
           EXPECT: ${{ matrix.expect }}
         run: test "$COUNT" = "$EXPECT" || { echo "::error::expected $EXPECT packages, got $COUNT"; exit 1; }
+
+  # Everything macOS in one job: free accounts get 5 concurrent macOS runners, and a
+  # capacity cancellation then costs one re-run instead of five.
+  macos:
+    name: macOS (unit tests + builds)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --test test/*.test.js
+      - id: build
+        uses: ./
+        with:
+          path: test/fixtures
+          project: node:node-npm, gradle:gradle-app, rust:rust-cli, cmake:cmake-cpack, swift:swift-cli
+          run-tests: true
+          artifact-name: macos
+          retention-days: 3
+      - name: Assert package count
+        env:
+          COUNT: ${{ steps.build.outputs.count }}
+          FAILED: ${{ steps.build.outputs.failed }}
+        # npm 1 + gradle 1 + rust 2 (binary + crate) + cpack 1 + swift 1
+        run: |
+          test -z "$FAILED" || { echo "::error::failed: $FAILED"; exit 1; }
+          test "$COUNT" = "6" || { echo "::error::expected 6 packages, got $COUNT"; exit 1; }
 
   go-cross-compile:
     runs-on: ubuntu-latest

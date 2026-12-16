@@ -121,13 +121,14 @@ const dart = {
         bins,
         platforms: Object.values(FLUTTER_TARGET_DIR).filter((d) => ctx.has(d)),
         publishable: !/^publish_to:\s*['"]?none/m.test(pub),
+        tests: ctx.has('test'),
       },
     };
   },
   requires: (p) => [[p.meta.flutter ? 'flutter' : 'dart']],
   plan(p, b) {
     const tool = p.meta.flutter ? 'flutter' : 'dart';
-    const plan = { setup: [], install: [[tool, 'pub', 'get']], build: [], test: [[tool, 'test']], package: [], artifacts: [] };
+    const plan = { setup: [], install: [[tool, 'pub', 'get']], build: [], test: p.meta.tests ? [[tool, 'test']] : [], package: [], artifacts: [] };
     if (!p.meta.app) {
       if (p.meta.publishable) plan.package.push({ run: [tool, 'pub', 'publish', '--dry-run'], optional: true });
       return plan;
@@ -160,16 +161,16 @@ const elixir = {
       version: (mix.match(/version:\s*"([^"]+)"/) || [])[1] || null,
       claims: true,
       toolchain: { elixir: tv.elixir ? tv.elixir.replace(/-otp-\d+$/, '') : null, otp: tv.erlang || (tv.elixir?.match(/-otp-(\d+)$/) || [])[1] || null },
-      meta: { hex: /\bpackage:\s*(package\(\)|\[)/.test(mix), release: /\breleases:\s*\[/.test(mix) },
+      meta: { hex: /\bpackage:\s*(package\(\)|\[)/.test(mix), release: /\breleases:\s*\[/.test(mix), tests: ctx.has('test') },
     };
   },
   requires: () => [['mix']],
   plan(p, b) {
     const plan = {
-      setup: [['mix', 'local.hex', '--force'], ['mix', 'local.rebar', '--force']],
+      setup: [['mix', 'local.hex', '--force', '--if-missing'], { run: ['mix', 'local.rebar', '--force', '--if-missing'], optional: true }],
       install: [['mix', 'deps.get']],
       build: [{ run: ['mix', 'compile'], env: { MIX_ENV: 'prod' } }],
-      test: [{ run: ['mix', 'test'], env: { MIX_ENV: 'test' } }],
+      test: p.meta.tests ? [{ run: ['mix', 'test'], env: { MIX_ENV: 'test' } }] : [],
       package: [],
       artifacts: [],
     };
@@ -194,7 +195,7 @@ const swift = {
       version: null,
       claims: true,
       toolchain: {},
-      meta: { executables: [...pkg.matchAll(/\.executable(?:Target)?\(\s*name:\s*"([^"]+)"/g)].map((m) => m[1]) },
+      meta: { executables: [...pkg.matchAll(/\.executable(?:Target)?\(\s*name:\s*"([^"]+)"/g)].map((m) => m[1]), tests: ctx.has('Tests') },
     };
   },
   requires: () => [['swift']],
@@ -203,7 +204,7 @@ const swift = {
       setup: [],
       install: [['swift', 'package', 'resolve']],
       build: [['swift', 'build', '-c', 'release']],
-      test: [['swift', 'test']],
+      test: p.meta.tests ? [['swift', 'test']] : [],
       package: [
         {
           name: 'collect executables',

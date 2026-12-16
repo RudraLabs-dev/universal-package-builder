@@ -35,26 +35,26 @@ That is the whole workflow for most repositories. Packages land in `_packages/<e
 | `python` | `pyproject.toml`, `setup.py`, `setup.cfg` | PEP 517 (`uv build` or `python -m build` in an isolated venv) | sdist `.tar.gz` + wheel `.whl` |
 | `maven` | `pom.xml` | `mvn -B package` (`verify` with tests) | `.jar` / `.war` / `.ear` |
 | `gradle` | `build.gradle(.kts)`, `settings.gradle(.kts)` | `gradle assemble` (`build` with tests) | jars, distributions, Android `.apk` / `.aab` / `.aar` |
-| `sbt` (beta) | `build.sbt` | `sbt package` | `.jar` |
+| `sbt` | `build.sbt` | `sbt package` (`sbt test` first with tests) | `.jar` (Scala 2/3, sbt 1 and 2 layouts) |
 | `go` | `go.mod` | `go build` of every `package main` (+ optional cross-compile), or GoReleaser if configured and installed | binaries |
 | `rust` | `Cargo.toml` | `cargo build --release` | binaries + `.crate` for publishable libraries |
 | `dotnet` | `*.sln(x)`, `*.csproj`, `*.fsproj`, `*.vbproj` | restore → build → `dotnet pack` | `.nupkg` |
 | `ruby` | `*.gemspec` | `gem build` | `.gem` |
 | `php` | `composer.json` | `composer archive` (libraries: source only; `type: project`: with prod deps) | `.zip` |
-| `dart` (beta) | `pubspec.yaml` | Dart CLIs: `dart compile exe`; Flutter apps: `flutter build apk/linux/web/macos/windows` | executables, `.apk`, `.tar.gz` bundles |
-| `elixir` (beta) | `mix.exs` | `mix compile` | Hex `.tar`, `mix release` archive |
-| `swift` (beta) | `Package.swift` | `swift build -c release` | executables |
+| `dart` | `pubspec.yaml` | Dart CLIs: `dart compile exe`; Flutter apps: `flutter build apk/linux/web/macos/windows` | executables, `.apk`, `.tar.gz` bundles |
+| `elixir` | `mix.exs` | `mix deps.get` → `mix compile` → `mix hex.build` / `mix release` | Hex `.tar`, `mix release` archive |
+| `swift` | `Package.swift` | `swift build -c release` | executables |
 | `cmake` | top-level `CMakeLists.txt` | configure → build → CPack (or `cmake --install` + tarball) | `.tar.gz`, `.zip`, `.deb`, `.rpm`, `.dmg`, `.msi`, … |
-| `autotools` (beta) | `configure.ac` | `autoreconf` → `configure` → `make` → `make dist` | source tarball |
+| `autotools` | `configure.ac` | `autoreconf` → `configure` → `make` → `make dist` | source tarball |
 | `make` | `Makefile` (only when nothing else owns the folder) | `make [build]` → `make package\|dist` | `dist/*` archives |
 | `docker` | `Dockerfile`, `Containerfile` | `docker build` with OCI labels | local image (+ `.tar` with `docker-save`) |
 | `helm` | `Chart.yaml` | `helm dependency build` → `helm lint` | `helm package` `.tgz` |
 | `debian` | `debian/control` + `debian/rules` | `apt-get build-dep` → `dpkg-buildpackage -b` | `.deb` |
 | `nfpm` | `nfpm.yaml` | nFPM (installed on demand) | `.deb`, `.rpm`, `.apk` (+ `archlinux` via config) |
 
-**beta:** detected and planned, and covered by detection tests, but not yet built end to end in this repository's
-CI. They are expected to work; if one does not, please [open an issue](https://github.com/RudraLabs-dev/universal-package-builder/issues)
-with the project layout and the step log. Every other row is built on real runners in CI on each change.
+Every row is built end to end on real GitHub-hosted runners in this repository's CI on each change
+(see [Development](#development)). If a project of yours is detected but does not build, please
+[open an issue](https://github.com/RudraLabs-dev/universal-package-builder/issues) with the project layout and the step log.
 
 Within one directory, language builds run before Docker / Helm / nFPM / Debian packaging, so a `Dockerfile`
 can `COPY target/app.jar` that the Maven build just produced.
@@ -251,7 +251,9 @@ node --test test/*.test.js
 ```
 
 CI (`.github/workflows/ci.yml`) runs unit tests on Linux, Windows and macOS, then uses the action on itself:
-detect over `test/fixtures`, one e2e job per detected project, a cross-OS subset and a Go cross-compile check.
+detect over `test/fixtures`, one e2e job per detected project, a Windows subset, one macOS job (unit tests
+plus the npm, Gradle, Rust, CPack and Swift fixtures: free accounts get only 5 concurrent macOS runners)
+and a Go cross-compile check.
 
 Releases are cut by pushing a `vX.Y.Z` tag: `.github/workflows/release.yml` runs the whole CI on it,
 publishes the release and moves the major tag. See [RELEASING.md](RELEASING.md).

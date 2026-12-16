@@ -19,3 +19,14 @@ test/fixtures/debian-pkg/debian/files
 test/fixtures/debian-pkg/debian/hello-deb/
 test/fixtures/debian-pkg/debian/*.substvars
 test/fixtures/hello-deb_*
+test/fixtures/**/.dart_tool/
+test/fixtures/**/pubspec.lock
+test/fixtures/**/_build/
+test/fixtures/**/deps/
+test/fixtures/**/.build/
+test/fixtures/**/Package.resolved
+test/fixtures/autotools-lib/*
+!test/fixtures/autotools-lib/configure.ac
+!test/fixtures/autotools-lib/Makefile.am
+!test/fixtures/autotools-lib/hello.c
+!test/fixtures/autotools-lib/check-hello.sh

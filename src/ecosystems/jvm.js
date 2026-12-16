@@ -164,7 +164,8 @@ const sbt = {
       build: [['sbt', '-batch', b.inputs.runTests ? 'test' : 'compile', 'package']],
       test: [],
       package: [],
-      artifacts: ['**/target/scala-*/*.jar', '!**/target/scala-*/*-{sources,javadoc}.jar', '!project/**'],
+      // sbt 1: target/scala-<v>/*.jar; sbt 2: target/out/jvm/scala-<v>/<module>/*.jar
+      artifacts: ['**/target/scala-*/*.jar', '**/target/out/jvm/scala-*/*/*.jar', '!**/*-{sources,javadoc}.jar', '!project/**'],
     };
   },
 };
