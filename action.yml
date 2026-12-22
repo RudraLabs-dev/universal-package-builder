@@ -235,7 +235,7 @@ runs:
 
     - name: Set up sbt
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.setup-sbt != ''
-      uses: sbt/setup-sbt@95665340d6dfc3a033181b5434050fc8f64a0fa3 # v1.6.0
+      uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
 
     - name: Set up Go ${{ steps.detect.outputs.go-version }}
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.go-version != ''
@@ -273,7 +273,7 @@ runs:
 
     - name: Set up PHP ${{ steps.detect.outputs.php-version }}
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.php-version != ''
-      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
       with:
         php-version: ${{ steps.detect.outputs.php-version }}
         tools: composer
@@ -281,7 +281,7 @@ runs:
 
     - name: Set up Dart ${{ steps.detect.outputs.dart-sdk }}
       if: inputs.mode != 'detect' && inputs.setup-toolchains == 'true' && steps.detect.outputs.dart-sdk != ''
-      uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
       with:
         sdk: ${{ steps.detect.outputs.dart-sdk }}
 
