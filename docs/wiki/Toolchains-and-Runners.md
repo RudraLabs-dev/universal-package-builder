@@ -45,13 +45,13 @@ The **key** is the name used in the configuration's `toolchain` object.
 | `java` | `actions/setup-java` v6.3.0 | maven, gradle, sbt | highest version | always set up: maven and gradle default to `21`, sbt to `17` |
 | `java-distribution` | (with Java) | maven, gradle, sbt | first project's | `temurin` |
 | `gradle` | `gradle/actions/setup-gradle` v6.5.0, `gradle-version: current` | gradle projects without a wrapper | — | installed when `gradle` is missing |
-| `sbt` | `sbt/setup-sbt` v1.6.0 | sbt | — | installed when `sbt` is missing |
+| `sbt` | `sbt/setup-sbt` v1.6.1 | sbt | — | installed when `sbt` is missing |
 | `go` | `actions/setup-go` v7.1.0 | go | highest version | always set up: `stable` |
 | `rust` | rustup (a shell step) | rust | first project's | `stable` |
 | `dotnet` | `actions/setup-dotnet` v6.1.0 | dotnet | **all** of them, side by side | `10.0.x` |
 | `ruby` | `ruby/setup-ruby` v1.349.0 | ruby | first project's | `ruby` (the latest stable CRuby) |
-| `php` | `shivammathur/setup-php` 2.40.0, with Composer, no coverage | php | first project's | `latest` |
-| `dart` | `dart-lang/setup-dart` v1.8.2 | Dart projects | first project's | `stable` |
+| `php` | `shivammathur/setup-php` 2.41.0, with Composer, no coverage | php | first project's | `latest` |
+| `dart` | `dart-lang/setup-dart` v1.9.0, with its SDK cache | Dart projects | first project's | `stable` |
 | `flutter` | `subosito/flutter-action` v2.24.0, with its SDK cache | Flutter projects | first project's | `stable` channel |
 | `elixir`, `otp` | `erlef/setup-beam` v1.24.1 | elixir | first project's | Elixir `1.18`, OTP `27` (always set up together) |
 | `helm` | `azure/setup-helm` v5.1.0 | helm | — | installed when `helm` is missing |
@@ -211,8 +211,9 @@ How the first thirteen work:
   folder you already set for a tool, with `env:` on the job, is the one cached. `env` in the
   [configuration file](Configuration.md) still wins over the cache's variables.
 * **One cache per download**: `setup-node` runs with `package-manager-cache: false`, `setup-uv` with
-  `enable-cache: false`, `flutter-action` with `pub-cache: false` (its Flutter SDK cache stays on) and
-  `setup-gradle` with `cache-disabled: true`.
+  `enable-cache: false`, `flutter-action` with `pub-cache: false` and `setup-gradle` with
+  `cache-disabled: true`. The SDK caches of `flutter-action` and `setup-dart` stay on: they hold the SDK,
+  not the packages.
 * **Not cached**: Yarn 2 and 3 projects that keep their packages in `.yarn/cache` (Yarn 4 uses the global
   folder unless `enableGlobalCache` is off), Swift packages, and the `deps/` and `_build/` folders of Elixir
   projects.
