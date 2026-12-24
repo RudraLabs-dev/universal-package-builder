@@ -58,7 +58,7 @@ inputs:
     description: 'Also export built container images as .tar files into output-dir.'
     default: 'false'
   sbom:
-    description: 'Write a software bill of materials for each project, next to its packages and in SHA256SUMS: `true` or `spdx` (SPDX 2.3 JSON), `cyclonedx` (CycloneDX JSON), or `spdx, cyclonedx`. Made with Syft 1.57.2, whose download is checked against its pinned SHA-256.'
+    description: 'Write a software bill of materials for each project, next to its packages and in SHA256SUMS: `true` or `spdx` (SPDX 2.3 JSON), `cyclonedx` (CycloneDX JSON), or `spdx, cyclonedx`. Made with Syft 1.58.0, whose download is checked against its pinned SHA-256.'
     default: 'false'
   config:
     description: 'Path to a JSON config file with per-project overrides. Default: <path>/.github/package-builder.json if present.'

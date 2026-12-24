@@ -110,9 +110,9 @@ without the frozen flag (`npm install` instead of `npm ci`).
 
 | Message | Meaning |
 |---|---|
-| `syft_1.57.2_<os>_<arch>.<ext> does not match its pinned SHA-256 (expected …, got …)` | The download is not the published Syft release: a proxy that rewrites downloads, or a broken transfer. Nothing was run. Re-run; if it persists, put `syft` 1.57.2 on `PATH`. |
-| `no Syft 1.57.2 download is pinned for <os>/<arch>; put syft 1.57.2 on PATH` | Syft is pinned for Linux and macOS on x64 and arm64, and Windows on x64. Install it yourself on other runners. |
-| `could not download https://github.com/anchore/syft/…` | The runner cannot reach GitHub's release downloads. Allow `github.com` and `release-assets.githubusercontent.com`, or put `syft` 1.57.2 on `PATH`. |
+| `syft_1.58.0_<os>_<arch>.<ext> does not match its pinned SHA-256 (expected …, got …)` | The download is not the published Syft release: a proxy that rewrites downloads, or a broken transfer. Nothing was run. Re-run; if it persists, put `syft` 1.58.0 on `PATH`. |
+| `no Syft 1.58.0 download is pinned for <os>/<arch>; put syft 1.58.0 on PATH` | Syft is pinned for Linux, macOS and Windows, on x64 and arm64. Install it yourself on other runners. |
+| `could not download https://github.com/anchore/syft/…` | The runner cannot reach GitHub's release downloads. Allow `github.com` and `release-assets.githubusercontent.com`, or put `syft` 1.58.0 on `PATH`. |
 | `command failed (…): …/syft scan …` | Syft failed; its message is just above. For an image project, Syft needs to reach the Docker or Podman engine that built the image. |
 
 A project that built nothing (a Go library, say) gets no SBOM. An SBOM that lists only the project itself

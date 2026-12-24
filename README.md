@@ -237,7 +237,7 @@ To report a vulnerability in the action itself, see [SECURITY.md](SECURITY.md).
 | `version` | tag | Version for Docker/Helm/nFPM/.NET/Go stamping |
 | `go-targets` | runner platform | e.g. `linux/amd64,darwin/arm64,windows/amd64` |
 | `docker-save` | `false` | Export images as `.tar` |
-| `sbom` | `false` | An SBOM per project: `true`/`spdx` (SPDX 2.3 JSON), `cyclonedx`, or both (Syft 1.57.2, pinned) |
+| `sbom` | `false` | An SBOM per project: `true`/`spdx` (SPDX 2.3 JSON), `cyclonedx`, or both (Syft 1.58.0, pinned) |
 | `config` | `.github/package-builder.json` | Per-project overrides |
 
 Publish mode:

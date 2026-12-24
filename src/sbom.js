@@ -16,14 +16,15 @@ const fsx = require('./util/fsx');
 const { extractFile } = require('./util/archive');
 const { BY_ID } = require('./ecosystems');
 
-const SYFT_VERSION = '1.57.2';
-// SHA-256 of the release archives, from syft_1.57.2_checksums.txt of that release.
+const SYFT_VERSION = '1.58.0';
+// SHA-256 of the release archives, from syft_1.58.0_checksums.txt of that release.
 const SYFT_SHA256 = {
-  'darwin_amd64.tar.gz': '73c6100bc43fbcc1c99aed3428d859c6289c4076be7e296dde7e427324c15908',
-  'darwin_arm64.tar.gz': '38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224',
-  'linux_amd64.tar.gz': 'ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b',
-  'linux_arm64.tar.gz': '8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6',
-  'windows_amd64.zip': '0a10e03ffd124c304fd7e7491262dba2e5f68eb12378b106d7525146675b2e3a',
+  'darwin_amd64.tar.gz': '2c9a9b71cc4437e3cf32a4f1ff05867cb4afc8a8f7fa93ee1dc4dcd6de632cc4',
+  'darwin_arm64.tar.gz': '24818be31c9473ad791e80802412e0942da8a2747facb53432b0c3053a699053',
+  'linux_amd64.tar.gz': '8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8',
+  'linux_arm64.tar.gz': '3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2',
+  'windows_amd64.zip': 'ded1dc54ffa38b527ec49d075ae3725ed1b772582c0388a848cfdaebbae73d5f',
+  'windows_arm64.zip': '3e22ca65ced65243dcad2002f8e2b80b705aa8666c80d22fde418c83fe179254',
 };
 const DOWNLOADS = 'https://github.com/anchore/syft/releases/download';
 

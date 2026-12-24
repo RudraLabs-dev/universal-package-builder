@@ -226,10 +226,10 @@ project's path added (`web-1.0.0-apps-web.spdx.json`). A project built on severa
 names on each, and a release takes one file per name: turn `sbom` on in one of those jobs, for example
 `sbom: ${{ matrix.os == 'ubuntu-latest' }}`.
 
-They are made with [Syft](https://github.com/anchore/syft) 1.57.2. The action downloads it from the Syft
+They are made with [Syft](https://github.com/anchore/syft) 1.58.0. The action downloads it from the Syft
 release on GitHub, checks the archive against the SHA-256 that release published (kept in `src/sbom.js`),
 and keeps the binary in the runner's tool cache. A `syft` on `PATH` is used instead only when it is version
-1.57.2, which is how air-gapped runners get SBOMs. Syft looks for nothing on the network while it scans.
+1.58.0, which is how air-gapped runners get SBOMs. Syft looks for nothing on the network while it scans.
 
 What an SBOM lists:
 

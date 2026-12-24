@@ -12,6 +12,9 @@ const P = require('./helpers/packages');
 const { extractFile } = require('../src/util/archive');
 const sbom = require('../src/sbom');
 
+const V = sbom.SYFT_VERSION;
+const Vre = V.replace(/\./g, '\\.');
+
 const ROOT = path.join(__dirname, '..');
 const posix = process.platform !== 'win32';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'upb-sbom-'));
@@ -32,12 +35,13 @@ test('sbom: the input', () => {
 });
 
 test('sbom: a pinned archive for each supported platform', () => {
-  assert.deepEqual(sbom.asset('linux', 'x64'), { file: 'syft_1.57.2_linux_amd64.tar.gz', sha256: sbom.SYFT_SHA256['linux_amd64.tar.gz'], exe: 'syft', dir: 'linux_amd64' });
-  assert.equal(sbom.asset('linux', 'arm64').file, 'syft_1.57.2_linux_arm64.tar.gz');
-  assert.equal(sbom.asset('darwin', 'arm64').file, 'syft_1.57.2_darwin_arm64.tar.gz');
-  assert.equal(sbom.asset('darwin', 'x64').file, 'syft_1.57.2_darwin_amd64.tar.gz');
-  assert.deepEqual(sbom.asset('win32', 'x64'), { file: 'syft_1.57.2_windows_amd64.zip', sha256: sbom.SYFT_SHA256['windows_amd64.zip'], exe: 'syft.exe', dir: 'windows_amd64' });
-  assert.equal(sbom.asset('win32', 'arm64'), null);
+  assert.deepEqual(sbom.asset('linux', 'x64'), { file: `syft_${V}_linux_amd64.tar.gz`, sha256: sbom.SYFT_SHA256['linux_amd64.tar.gz'], exe: 'syft', dir: 'linux_amd64' });
+  assert.equal(sbom.asset('linux', 'arm64').file, `syft_${V}_linux_arm64.tar.gz`);
+  assert.equal(sbom.asset('darwin', 'arm64').file, `syft_${V}_darwin_arm64.tar.gz`);
+  assert.equal(sbom.asset('darwin', 'x64').file, `syft_${V}_darwin_amd64.tar.gz`);
+  assert.deepEqual(sbom.asset('win32', 'x64'), { file: `syft_${V}_windows_amd64.zip`, sha256: sbom.SYFT_SHA256['windows_amd64.zip'], exe: 'syft.exe', dir: 'windows_amd64' });
+  assert.deepEqual(sbom.asset('win32', 'arm64'), { file: `syft_${V}_windows_arm64.zip`, sha256: sbom.SYFT_SHA256['windows_arm64.zip'], exe: 'syft.exe', dir: 'windows_arm64' });
+  assert.equal(sbom.asset('win32', 'ia32'), null);
   assert.equal(sbom.asset('linux', 'ppc64'), null);
   assert.equal(sbom.asset('freebsd', 'x64'), null);
   for (const h of Object.values(sbom.SYFT_SHA256)) assert.match(h, /^[0-9a-f]{64}$/);
@@ -77,10 +81,10 @@ test('sbom: Syft is downloaded once, checked against the pinned SHA-256, and reu
   });
 
   const exe = await sbom.ensureSyft(opts());
-  assert.equal(exe, path.join(cache, 'upb-syft', '1.57.2', 'linux_amd64', 'syft'));
+  assert.equal(exe, path.join(cache, 'upb-syft', V, 'linux_amd64', 'syft'));
   assert.deepEqual(fs.readFileSync(exe), binary);
-  assert.deepEqual(urls, ['https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz']);
-  assert.ok(!fs.existsSync(path.join(path.dirname(exe), 'syft_1.57.2_linux_amd64.tar.gz')), 'the archive is removed');
+  assert.deepEqual(urls, [`https://github.com/anchore/syft/releases/download/v${V}/syft_${V}_linux_amd64.tar.gz`]);
+  assert.ok(!fs.existsSync(path.join(path.dirname(exe), `syft_${V}_linux_amd64.tar.gz`)), 'the archive is removed');
   if (posix) assert.ok(fs.statSync(exe).mode & 0o100, 'executable');
 
   // the next run finds it in the tool cache
@@ -96,11 +100,11 @@ test('sbom: Syft is downloaded once, checked against the pinned SHA-256, and reu
   const other = tmp();
   await assert.rejects(
     sbom.ensureSyft(opts({ environ: { RUNNER_TOOL_CACHE: other }, pins: { 'linux_amd64.tar.gz': 'f'.repeat(64) } })),
-    new RegExp(`syft_1\\.57\\.2_linux_amd64\\.tar\\.gz does not match its pinned SHA-256 \\(expected f{64}, got ${sha(archive)}\\)`),
+    new RegExp(`syft_${Vre}_linux_amd64\\.tar\\.gz does not match its pinned SHA-256 \\(expected f{64}, got ${sha(archive)}\\)`),
   );
-  assert.deepEqual(fs.readdirSync(path.join(other, 'upb-syft', '1.57.2', 'linux_amd64')), []);
+  assert.deepEqual(fs.readdirSync(path.join(other, 'upb-syft', V, 'linux_amd64')), []);
   // the real pins guard the real archives
-  await assert.rejects(sbom.ensureSyft(opts({ environ: { RUNNER_TOOL_CACHE: tmp() }, pins: undefined })), /does not match its pinned SHA-256 \(expected ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b/);
+  await assert.rejects(sbom.ensureSyft(opts({ environ: { RUNNER_TOOL_CACHE: tmp() }, pins: undefined })), new RegExp(`does not match its pinned SHA-256 \\(expected ${sbom.SYFT_SHA256['linux_amd64.tar.gz']}`));
 
   // Windows: the .zip and syft.exe
   const zipped = P.zip({ 'syft.exe': binary });
@@ -108,7 +112,7 @@ test('sbom: Syft is downloaded once, checked against the pinned SHA-256, and reu
   assert.equal(path.basename(win), 'syft.exe');
   assert.deepEqual(fs.readFileSync(win), binary);
 
-  await assert.rejects(sbom.ensureSyft(opts({ arch: 'ppc64' })), /no Syft 1\.57\.2 download is pinned for linux\/ppc64; put syft 1\.57\.2 on PATH/);
+  await assert.rejects(sbom.ensureSyft(opts({ arch: 'ppc64' })), new RegExp(`no Syft ${Vre} download is pinned for linux/ppc64; put syft ${Vre} on PATH`));
 });
 
 test('sbom: a syft on PATH is used only when it is the pinned version', { skip: !posix && 'stand-in scripts need a POSIX shell' }, async () => {
@@ -130,7 +134,7 @@ test('sbom: a syft on PATH is used only when it is the pinned version', { skip: 
       fs.writeFileSync(dest, archive);
     },
   };
-  fake('1.57.2');
+  fake(V);
   assert.equal(await sbom.ensureSyft(opts), path.join(bin, 'syft'));
   assert.equal(downloads, 0);
   fake('1.40.0');
@@ -201,7 +205,7 @@ test('sbom: file names follow the package, and another project of the same name 
 const FAKE_SYFT = `#!/usr/bin/env node
 const fs = require('fs');
 const args = process.argv.slice(2);
-if (args[0] === 'version') { console.log('Application: syft'); console.log('Version: 1.57.2'); process.exit(0); }
+if (args[0] === 'version') { console.log('Application: syft'); console.log('Version: ${V}'); process.exit(0); }
 fs.appendFileSync(process.env.FAKE_SYFT_LOG, JSON.stringify({ cwd: process.cwd(), args, update: process.env.SYFT_CHECK_FOR_APP_UPDATE }) + '\\n');
 if (process.env.FAKE_SYFT_FAIL) { console.error('syft: failed'); process.exit(1); }
 const name = args[args.indexOf('--source-name') + 1];
