@@ -50,6 +50,7 @@ GitHub, and no floating tag moves for them. Pin one like any release: `@v1.0.0-r
 
 | Version | Highlights |
 |---|---|
+| [v1.3.1](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.3.1) | Syft 1.58.0 for SBOMs, now also pinned for Windows on Arm; `setup-sbt` 1.6.1, `setup-php` 2.41.0 and `setup-dart` 1.9.0. |
 | [v1.3.0](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.3.0) | New `sbom` input: SPDX or CycloneDX SBOMs for every project, made with a pinned and checksum-verified Syft. The dependency cache now covers npm, pnpm, Yarn, Bun, pip, uv, Cargo, NuGet, Bundler, Composer, pub and Hex, with a new `cache-hit` output. See [Caching](Toolchains-and-Runners.md#caching). |
 | [v1.2.0](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.2.0) | New `publish` mode: npm, PyPI, NuGet, RubyGems, container images, Helm charts and GitHub Releases, with trusted publishing (OIDC), checksum checks and safe re-runs. See [Publishing](Publishing.md). |
 | [v1.1.0](https://github.com/RudraLabs-dev/universal-package-builder/releases/tag/v1.1.0) | New `rpm` ecosystem for `.spec` files. sbt, Dart/Flutter, Elixir, Swift and Autotools out of beta, built end to end in CI, with fixes for sbt 2 output, test steps without test folders, and Hex/Rebar installs. |

@@ -14,7 +14,7 @@ reproduce a failing build, or to work on the action itself.
 
 ```bash
 git clone https://github.com/RudraLabs-dev/universal-package-builder
-git -C universal-package-builder checkout v1.3.0     # optional: the release you use in workflows
+git -C universal-package-builder checkout v1.3.1     # optional: the release you use in workflows
 ```
 
 Optionally, `npm link` inside the clone gives you an `upb` command instead of `node …/src/main.js`.
